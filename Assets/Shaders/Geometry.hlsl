@@ -120,7 +120,7 @@ StructuredBuffer<uint> BvhIndices;
 uint BvhNodeCount;
 // The scene queries' tree (StaticTraceTree, README part 48): the objects that have not moved merged into one world-space mesh
 // tree (a top node with links.w = 0xfffffffe, its root in links.x, descended with the identity pose), under the moved
-// objects' instances. 0: the instance tree (its root), which media and walk diffraction always use.
+// objects' instances. 0: the instance tree (its root), which media always use.
 uint BvhTraceRoot;
 bool BoundsHit(BvhNode node, float3 o, float3 d, bool is2D)
 {

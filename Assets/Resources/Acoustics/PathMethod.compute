@@ -10,9 +10,6 @@
 // With the delay rates (MethodPath.hlsl "Delay rates"), dispatched while anything moves (MethodTransport.Doppler).
 #pragma kernel TracePath3DDoppler PATH_DOPPLER
 #pragma kernel TracePath3DBvhDoppler USE_BVH PATH_DOPPLER
-// Diffraction as an event of the walk (settings.pathWalkDiffraction, MethodPath.hlsl "Walk diffraction"); static scenes only.
-#pragma kernel TracePath3DWalk PATH_WALK_EDGE
-#pragma kernel TracePath3DBvhWalk USE_BVH PATH_WALK_EDGE
 // The work profile (MethodTransport.WorkProfile, README part 46): the Doppler walk counting its scene traversals per kind of query.
 #pragma kernel TracePath3DBvhProfile USE_BVH PATH_DOPPLER PATH_PROFILE
 #pragma kernel PathTraceBenchKernel USE_BVH

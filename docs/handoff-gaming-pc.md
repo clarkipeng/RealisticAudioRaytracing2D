@@ -77,7 +77,6 @@ The 6 ms budget exists only to leave the GPU to the graphics; on async compute t
 ## Open decisions for Clark
 
 - Several readback batches in flight, for the station at 8,000 rays per source (0.26 ms over 6 ms today).
-- Remove the walk-diffraction code (its write-up stays) and the 2D rooms (Big Room, SmollRoom).
 - The beam kernel's normalisation (1.036 at 125 Hz) and the UTD lit-face term.
 - Room modes on by default, after a listening check.
 - A blind A/B against the measured York Minster responses.
