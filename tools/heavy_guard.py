@@ -284,16 +284,24 @@ def swap_used():
 
 CRITICAL_REASON = 'Windows commit headroom is critical (under 3%)' if WSL else 'memory pressure is critical'
 QUIET_ENV = 'HEAVY_QUIET'   # set for GPU timing measurements: the gate runs them holding the card alone
-GATE, GATE_ENV = Path.home() / '.agentworld/bin/gpu', 'AGENTWORLD_GPU_JOB'   # the gate sets GATE_ENV in its job
+GATE = Path.home() / '.agentworld/bin/gpu'
+GATED_ENV = 'HEAVY_GPU_GATED'   # set by gpu_gate before it hands the job to the gate, so the job never re-enters it
+
+
+def gated():
+    """Whether this process runs inside the lab's gate: entered through gpu_gate, or started under `gpu` directly
+    (the gate marks its jobs AGENTWORLD_GATE_JOB; older gates AGENTWORLD_GPU_JOB)."""
+    return any(os.environ.get(k) for k in (GATED_ENV, 'AGENTWORLD_GATE_JOB', 'AGENTWORLD_GPU_JOB'))
 
 
 def gpu_gate():
     """On the PC, rerun this command under the lab's GPU gate: alone for a timing run (HEAVY_QUIET), else beside
     other jobs at a Unity editor's size. Call it first in a tool's main. The gate is the PC's one scheduler,
     so nothing here waits on other Unitys, GPU load or a lock (see HeavyLock)."""
-    if not WSL or os.environ.get(GATE_ENV) or not GATE.exists() or {'-h', '--help'} & set(sys.argv):
+    if not WSL or gated() or not GATE.exists() or {'-h', '--help'} & set(sys.argv):
         return
     size = ['--alone'] if os.environ.get(QUIET_ENV) else ['--vram', '2G', '--ram', '4G']
+    os.environ[GATED_ENV] = '1'
     os.execv(str(GATE), [str(GATE), *size, sys.executable, *sys.argv])
 
 
@@ -355,7 +363,7 @@ class HeavyLock:
         if os.environ.get(HELD_ENV):
             return self
         if WSL:
-            if not os.environ.get(GATE_ENV):
+            if not gated():
                 raise SystemExit(f'run heavy work under the lab gate: {GATE} [--alone] <command>')
             return self
         LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)

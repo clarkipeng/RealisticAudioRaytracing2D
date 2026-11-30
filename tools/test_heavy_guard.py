@@ -81,24 +81,29 @@ class HeavyGuardTests(unittest.TestCase):
         with mock.patch.object(hg, 'WSL', True), busy, mock.patch.object(hg, 'windows', side_effect=AssertionError('waited on Unity')), \
                 mock.patch.object(hg.subprocess, 'run', side_effect=AssertionError('waited on GPU load')), \
                 mock.patch.object(hg.fcntl, 'flock', side_effect=AssertionError('took a lock')):
-            with mock.patch.dict(os.environ, {hg.GATE_ENV: '1'}):
+            with mock.patch.dict(os.environ, {'AGENTWORLD_GATE_JOB': '1'}):
                 with hg.HeavyLock(log=lambda m: None):
                     pass
             with mock.patch.dict(os.environ, {}, clear=False):
-                os.environ.pop(hg.GATE_ENV, None)
+                for k in (hg.GATED_ENV, 'AGENTWORLD_GATE_JOB', 'AGENTWORLD_GPU_JOB'):
+                    os.environ.pop(k, None)
                 with self.assertRaises(SystemExit):
                     hg.HeavyLock(log=lambda m: None).__enter__()
 
-    def test_gpu_gate_hands_the_job_straight_to_the_gate(self):
+    def test_gpu_gate_hands_the_job_to_the_gate_once(self):
+        # Like the real gate: run the job with the gate's own marker. The job must run, not enter the gate again.
         gate = Path(self._tmp.name) / 'gate'
-        gate.write_text('#!/bin/sh\necho "$1"\n')
+        gate.write_text('#!/bin/sh\necho "gate $1" >> "$OUT"; [ "$(wc -l < "$OUT")" -lt 3 ] || exit 9\n'
+                        'shift; AGENTWORLD_GATE_JOB=1 exec "$@"\n')
         gate.chmod(0o755)
+        out = Path(self._tmp.name) / 'out'
         code = (f'import sys; sys.path.insert(0, {str(Path(hg.__file__).parent)!r}); import heavy_guard as hg; from pathlib import Path; '
-                f'hg.WSL, hg.GATE = True, Path({str(gate)!r}); '
-                'hg.HeavyLock = None; hg.gpu_gate()')
-        env = {k: v for k, v in os.environ.items() if k not in (hg.GATE_ENV, hg.HELD_ENV)}
-        out = subprocess.run([sys.executable, '-c', code], env={**env, hg.QUIET_ENV: '1'}, capture_output=True, text=True, timeout=30)
-        self.assertEqual(out.stdout.split(), ['--alone'], out.stderr)
+                f'hg.WSL, hg.GATE = True, Path({str(gate)!r}); hg.gpu_gate(); open({str(out)!r}, "a").write("job\\n")')
+        env = {k: v for k, v in os.environ.items() if k not in (hg.GATED_ENV, 'AGENTWORLD_GATE_JOB', 'AGENTWORLD_GPU_JOB', hg.HELD_ENV)}
+        job = Path(self._tmp.name) / 'job.py'   # a file, since the gate reruns sys.argv
+        job.write_text(code)
+        subprocess.run([sys.executable, str(job)], env={**env, hg.QUIET_ENV: '1', 'OUT': str(out)}, capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.read_text().split('\n')[:-1], ['gate --alone', 'job'])
 
     def test_start_allows_warning_pressure_but_not_critical_or_low_memory(self):
         with mock.patch.object(hg, 'memory_pressure', return_value=hg.WARNING), \
@@ -131,7 +136,7 @@ class HeavyGuardTests(unittest.TestCase):
         self.assertEqual(calls, ['pause', 'resume'])
 
     def test_cli_runs_a_command_and_stops_one_that_exceeds_its_limit(self):
-        with mock.patch.object(hg, 'memory_level', return_value=100), mock.patch.dict(os.environ, {hg.GATE_ENV: '1'}), \
+        with mock.patch.object(hg, 'memory_level', return_value=100), mock.patch.dict(os.environ, {'AGENTWORLD_GATE_JOB': '1'}), \
                 mock.patch.object(hg, 'memory_pressure', return_value=hg.NORMAL), \
                 mock.patch.object(hg, 'swap_used', return_value=0):
             self.assertEqual(hg.run([sys.executable, '-c', 'pass'], log=lambda m: None), 0)
