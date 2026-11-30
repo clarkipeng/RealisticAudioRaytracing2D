@@ -29,8 +29,8 @@ from pathlib import Path
 
 GIB = 1024 ** 3
 WSL = 'microsoft' in os.uname().release.lower()
-# Shared by every project on the machine; on the PC, /tmp/unity.lock is the lab's Unity slot.
-LOCK_PATH = Path('/tmp/unity.lock') if WSL else Path.home() / '.cache' / 'heavy-jobs.lock'
+# The Mac's machine-wide lock. On the PC the lab's gate (~/.agentworld/bin/gpu) is the one scheduler, so no lock is taken there.
+LOCK_PATH = Path.home() / '.cache' / 'heavy-jobs.lock'
 HELD_ENV = 'HEAVY_JOB_LOCK_HELD'          # set for children of a lock holder
 # Percent of memory available: kern.memorystatus_level on the Mac; on the PC the commit headroom over its 32 GB of
 # physical memory (see memory_level), where 12% is about 3.8 GB, 1.7 times the largest job's footprint (2.24 GiB, the showcase build), and 6% about 2 GB.
@@ -283,35 +283,18 @@ def swap_used():
 
 
 CRITICAL_REASON = 'Windows commit headroom is critical (under 3%)' if WSL else 'memory pressure is critical'
-QUIET_ENV = 'HEAVY_QUIET'   # set for GPU timing measurements: they start only on a quiet GPU
-GATE, GATED_ENV = Path.home() / '.agentworld/bin/gpu', 'HEAVY_GPU_GATED'
+QUIET_ENV = 'HEAVY_QUIET'   # set for GPU timing measurements: the gate runs them holding the card alone
+GATE, GATE_ENV = Path.home() / '.agentworld/bin/gpu', 'AGENTWORLD_GPU_JOB'   # the gate sets GATE_ENV in its job
 
 
 def gpu_gate():
-    """On the PC, rerun this command under the lab's GPU gate (~/.agentworld/bin/gpu): alone for a timing run
-    (HEAVY_QUIET), else beside other jobs at a Unity editor's size. Call it first in a tool's main.
-    The Unity lock is taken first (the lab's order: Unity, then GPU), so a job never holds a card slot while it
-    waits for Unity; the gate process keeps the lock for the whole job and the tool inside sees it held."""
-    if not WSL or os.environ.get(GATED_ENV) or os.environ.get('AGENTWORLD_GPU_JOB') or not GATE.exists() or {'-h', '--help'} & set(sys.argv):
+    """On the PC, rerun this command under the lab's GPU gate: alone for a timing run (HEAVY_QUIET), else beside
+    other jobs at a Unity editor's size. Call it first in a tool's main. The gate is the PC's one scheduler,
+    so nothing here waits on other Unitys, GPU load or a lock (see HeavyLock)."""
+    if not WSL or os.environ.get(GATE_ENV) or not GATE.exists() or {'-h', '--help'} & set(sys.argv):
         return
-    lock = HeavyLock().__enter__()
-    if lock.file is not None:
-        os.set_inheritable(lock.file.fileno(), True)
-    os.environ[GATED_ENV] = '1'
     size = ['--alone'] if os.environ.get(QUIET_ENV) else ['--vram', '2G', '--ram', '4G']
     os.execv(str(GATE), [str(GATE), *size, sys.executable, *sys.argv])
-
-
-def gpu_busy():
-    """Why the PC's GPU is not quiet enough to time on (another Unity running, or the GPU over 10% busy), else None.
-    Other agents' Unity jobs do not take the lab's lock, so a measurement waits for them to finish."""
-    if others := windows().snapshot()['unity']:
-        return f'another Unity is running (PID {", ".join(map(str, others))})'
-    smi = subprocess.run(['/usr/lib/wsl/lib/nvidia-smi', '--query-gpu=utilization.gpu', '--format=csv,noheader,nounits'],
-                         capture_output=True, text=True).stdout.strip()
-    if smi.isdigit() and int(smi) > 10:
-        return f'the GPU is {smi}% busy'
-    return None
 
 
 def start_problem():
@@ -319,8 +302,6 @@ def start_problem():
     machine's everyday state, so starting needs non-critical pressure and free memory."""
     if memory_pressure() >= CRITICAL:
         return CRITICAL_REASON
-    if WSL and os.environ.get(QUIET_ENV) and (busy := gpu_busy()):
-        return busy
     level = memory_level()
     if level < MIN_START_LEVEL:
         return f'system memory available {level}% < {MIN_START_LEVEL}%'
@@ -364,13 +345,18 @@ class SystemWatch:
 
 
 class HeavyLock:
-    """Hold the machine-wide heavy-job lock, then wait until memory is available."""
+    """On the Mac, hold the machine-wide heavy-job lock, then wait until memory is available.
+    On the PC only check that the lab's gate admitted this job: the gate already scheduled it."""
 
     def __init__(self, log=print, poll_seconds=30):
         self.log, self.poll, self.file = log, poll_seconds, None
 
     def __enter__(self):
         if os.environ.get(HELD_ENV):
+            return self
+        if WSL:
+            if not os.environ.get(GATE_ENV):
+                raise SystemExit(f'run heavy work under the lab gate: {GATE} [--alone] <command>')
             return self
         LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
         while True:
