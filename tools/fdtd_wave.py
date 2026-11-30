@@ -1,7 +1,7 @@
 """3D time-domain acoustic wave solver (FDTD) for low-frequency teacher data.
 
 Staggered pressure/velocity (Yee) scheme on a uniform Cartesian grid, fused
-Metal kernels through PyTorch MPS, axis-aligned boxes that are rigid or locally
+CUDA kernels through CuPy (NVRTC), axis-aligned boxes that are rigid or locally
 reacting with a real (frequency-independent) impedance, convolutional PML
 (CPML) on all six domain faces, a band-limited monopole source, and trilinear
 off-grid receivers. Complex pressure follows the renderer/reference convention:
@@ -10,10 +10,11 @@ time dependence exp(+iwt) and free-field pressure exp(-ikr)/r.
 Scene JSON uses the wave-reference format: `source` [x,y,z], `walls`
 [{center, half}], `points` (flat xyz list), `speedOfSound`.
 
-Install tools/fdtd-requirements.txt in a Python 3.12 venv on an Apple-silicon Mac.
-Heavy runs should use `nice -n 19` and the default 20% GPU work pacing.
+Install tools/fdtd-requirements.txt in a Python 3.12 venv (uv; Linux or WSL with an NVIDIA GPU) and run
+every job through the lab's GPU gate: `~/.agentworld/bin/gpu --vram 3G --ram 4G <command>`.
 """
 import argparse
+import contextlib
 from dataclasses import dataclass
 import json
 import math
@@ -25,9 +26,9 @@ import numpy as np
 import heavy_guard as hg
 
 try:
-    import torch
-except ImportError:  # Geometry helpers stay importable without PyTorch.
-    torch = None
+    import cupy as cp
+except ImportError:  # Geometry helpers stay importable without CuPy.
+    cp = None
 
 SPEED_OF_SOUND = 343.0
 # 99% of the 3D Yee stability limit 1/sqrt(3): stable in float32 and close to
@@ -36,9 +37,6 @@ COURANT = 0.99 / math.sqrt(3)
 GIB = 1024 ** 3
 
 KERNELS = r"""
-#include <metal_stdlib>
-using namespace metal;
-
 // Fields are (nx, ny, nz) row-major, z fastest. u_a[c] is the scaled velocity
 // rho*c*v on the +a face of cell c; the outer +a face is never written (rigid).
 // CPML memory lives in slabs of 2L layers per axis: low side then high side.
@@ -48,16 +46,19 @@ using namespace metal;
 // Z times the time-centred normal velocity into the wall; eliminating the ghost
 // gives the face update in face_update (unconditionally stable for y >= 0).
 
-inline uint3 cell_of(uint g, int ny, int nz) {
-    return uint3(g / uint(ny * nz), (g / uint(nz)) % uint(ny), g % uint(nz));
+typedef unsigned int uint;
+typedef unsigned char uchar;
+
+__device__ inline uint3 cell_of(uint g, int ny, int nz) {
+    return make_uint3(g / uint(ny * nz), (g / uint(nz)) % uint(ny), g % uint(nz));
 }
 
-inline uint slab(int i, int n, int L) { return uint(i < L ? i : i - (n - 2 * L)); }
+__device__ inline uint slab(int i, int n, int L) { return uint(i < L ? i : i - (n - 2 * L)); }
 
 // Normal velocity on a face between cells with materials (lo, hi), lo on the
 // low side. Air-air faces take the ordinary update; wall-wall faces stay zero.
-inline float face_update(float u, float d, uchar lo, uchar hi, float plo, float phi,
-                         device const float* admit, float lam) {
+__device__ inline float face_update(float u, float d, uchar lo, uchar hi, float plo, float phi,
+                         const float* admit, float lam) {
     if (lo == 0 && hi == 0) return u - lam * d;
     if (lo != 0 && hi != 0) return 0.0f;
     const float y = admit[lo != 0 ? lo : hi];
@@ -68,14 +69,12 @@ inline float face_update(float u, float d, uchar lo, uchar hi, float plo, float 
     return ((y - lam) * u + 2.0f * lam * y * drive) / (y + lam);
 }
 
-kernel void update_velocity(
-    device float* ux [[buffer(0)]], device float* uy [[buffer(1)]], device float* uz [[buffer(2)]],
-    device const float* p [[buffer(3)]], device const uchar* solid [[buffer(4)]],
-    device float* qx [[buffer(5)]], device float* qy [[buffer(6)]], device float* qz [[buffer(7)]],
-    device const float* coef [[buffer(8)]], device const int* dims [[buffer(9)]],
-    constant float& lam [[buffer(10)]], device const float* admit [[buffer(11)]],
-    uint g [[thread_position_in_grid]])
+extern "C" __global__ void update_velocity(
+    float* ux, float* uy, float* uz, const float* p, const uchar* solid,
+    float* qx, float* qy, float* qz, const float* coef, const int* dims,
+    float lam, const float* admit)
 {
+    const uint g = blockIdx.x * blockDim.x + threadIdx.x;
     const int nx = dims[0], ny = dims[1], nz = dims[2], L = dims[3];
     if (g >= uint(nx) * uint(ny) * uint(nz)) return;
     const uint3 c = cell_of(g, ny, nz);
@@ -84,9 +83,9 @@ kernel void update_velocity(
     const float pc = p[g];
     const uchar here = solid[g];
     // Face coefficients: b then a, per axis, packed [x | y | z].
-    device const float* bx = coef; device const float* ax = bx + nx;
-    device const float* by = ax + nx; device const float* ay = by + ny;
-    device const float* bz = ay + ny; device const float* az = bz + nz;
+    const float* bx = coef; const float* ax = bx + nx;
+    const float* by = ax + nx; const float* ay = by + ny;
+    const float* bz = ay + ny; const float* az = bz + nz;
     if (i < nx - 1) {
         float d = p[g + sx] - pc;
         if (i < L || i >= nx - L) {
@@ -113,22 +112,19 @@ kernel void update_velocity(
     }
 }
 
-kernel void update_pressure(
-    device float* p [[buffer(0)]],
-    device const float* ux [[buffer(1)]], device const float* uy [[buffer(2)]], device const float* uz [[buffer(3)]],
-    device const uchar* solid [[buffer(4)]],
-    device float* qx [[buffer(5)]], device float* qy [[buffer(6)]], device float* qz [[buffer(7)]],
-    device const float* coef [[buffer(8)]], device const int* dims [[buffer(9)]],
-    constant float& lam [[buffer(10)]], uint g [[thread_position_in_grid]])
+extern "C" __global__ void update_pressure(
+    float* p, const float* ux, const float* uy, const float* uz, const uchar* solid,
+    float* qx, float* qy, float* qz, const float* coef, const int* dims, float lam)
 {
+    const uint g = blockIdx.x * blockDim.x + threadIdx.x;
     const int nx = dims[0], ny = dims[1], nz = dims[2], L = dims[3];
     if (g >= uint(nx) * uint(ny) * uint(nz) || solid[g] != 0) return;
     const uint3 c = cell_of(g, ny, nz);
     const int i = c.x, j = c.y, k = c.z;
     const uint sy = nz, sx = uint(ny) * uint(nz);
-    device const float* bx = coef; device const float* ax = bx + nx;
-    device const float* by = ax + nx; device const float* ay = by + ny;
-    device const float* bz = ay + ny; device const float* az = bz + nz;
+    const float* bx = coef; const float* ax = bx + nx;
+    const float* by = ax + nx; const float* ay = by + ny;
+    const float* bz = ay + ny; const float* az = bz + nz;
     float dx = ux[g] - (i > 0 ? ux[g - sx] : 0.0f);
     float dy = uy[g] - (j > 0 ? uy[g - sy] : 0.0f);
     float dz = uz[g] - (k > 0 ? uz[g - 1] : 0.0f);
@@ -153,7 +149,7 @@ _LIBRARY = None
 def _library():
     global _LIBRARY
     if _LIBRARY is None:
-        _LIBRARY = torch.mps.compile_shader(KERNELS)
+        _LIBRARY = cp.RawModule(code=KERNELS)
     return _LIBRARY
 
 
@@ -354,7 +350,7 @@ def memory_bytes(grid):
 
 
 def process_footprint():
-    return hg.footprint(os.getpid())  # includes MPS allocations, unlike RSS
+    return hg.footprint(os.getpid())  # host side; the device pool is read from CuPy
 
 
 class Simulation:
@@ -362,8 +358,8 @@ class Simulation:
 
     def __init__(self, grid, solid, c=SPEED_OF_SOUND, courant=COURANT, reflection=1e-6,
                  order=3, alpha=0.0, memory_limit=4 * GIB, admittance=None):
-        if torch is None or not torch.backends.mps.is_available():
-            raise RuntimeError('PyTorch with the MPS backend is required.')
+        if cp is None:
+            raise RuntimeError('CuPy with an NVIDIA GPU is required.')
         need = memory_bytes(grid)
         if need > memory_limit:
             raise MemoryError(f'Grid needs {need/GIB:.2f} GiB, above the {memory_limit/GIB:.2f} GiB guard.')
@@ -372,21 +368,19 @@ class Simulation:
         self.grid, self.c, self.courant = grid, c, courant
         self.dt = courant * grid.spacing / c
         self.memory_limit = memory_limit
-        dev = torch.device('mps')
-        self.dev = dev
         nx, ny, nz = grid.shape
         L = grid.pml
-        self.p, self.ux, self.uy, self.uz = (torch.zeros(grid.cells, device=dev) for _ in range(4))
-        self.solid = torch.from_numpy(np.ascontiguousarray(solid.ravel())).to(dev)
+        self.p, self.ux, self.uy, self.uz = (cp.zeros(grid.cells, cp.float32) for _ in range(4))
+        self.solid = cp.asarray(np.ascontiguousarray(solid.ravel()))
         size = lambda n: max(n, 1)
-        self.velocity_memory = [torch.zeros(size(2 * L * ny * nz), device=dev),
-                                torch.zeros(size(2 * L * nx * nz), device=dev),
-                                torch.zeros(size(2 * L * nx * ny), device=dev)]
-        self.pressure_memory = [torch.zeros_like(m) for m in self.velocity_memory]
+        self.velocity_memory = [cp.zeros(size(2 * L * ny * nz), cp.float32),
+                                cp.zeros(size(2 * L * nx * nz), cp.float32),
+                                cp.zeros(size(2 * L * nx * ny), cp.float32)]
+        self.pressure_memory = [cp.zeros_like(m) for m in self.velocity_memory]
         faces, cells = pml_coefficients(grid, self.dt, c, reflection, order, alpha)
-        self.face_coef = torch.from_numpy(faces).to(dev)
-        self.cell_coef = torch.from_numpy(cells).to(dev)
-        self.dims = torch.tensor([nx, ny, nz, L], dtype=torch.int32, device=dev)
+        self.face_coef = cp.asarray(faces)
+        self.cell_coef = cp.asarray(cells)
+        self.dims = cp.asarray(np.array([nx, ny, nz, L], np.int32))
         # admittance: material id -> normalised admittance (missing ids are rigid).
         table = np.zeros(256, np.float32)
         for key, value in (admittance or {}).items():
@@ -394,22 +388,24 @@ class Simulation:
                 raise ValueError(f'Bad admittance {key}: {value}')
             table[int(key)] = value
         self.admittance = table
-        self.admit = torch.from_numpy(table).to(dev)
-        self.lib = _library()
+        self.admit = cp.asarray(table)
         self.steps = 0
 
     def step(self):
         lib, n = _library(), self.grid.cells
-        lib.update_velocity(self.ux, self.uy, self.uz, self.p, self.solid, *self.velocity_memory,
-                            self.face_coef, self.dims, float(self.courant), self.admit, threads=n, group_size=256)
-        lib.update_pressure(self.p, self.ux, self.uy, self.uz, self.solid, *self.pressure_memory,
-                            self.cell_coef, self.dims, float(self.courant), threads=n, group_size=256)
+        blocks = ((n + 255) // 256,)
+        lib.get_function('update_velocity')(blocks, (256,), (
+            self.ux, self.uy, self.uz, self.p, self.solid, *self.velocity_memory,
+            self.face_coef, self.dims, np.float32(self.courant), self.admit))
+        lib.get_function('update_pressure')(blocks, (256,), (
+            self.p, self.ux, self.uy, self.uz, self.solid, *self.pressure_memory,
+            self.cell_coef, self.dims, np.float32(self.courant)))
         self.steps += 1
 
     def run(self, source, receivers, duration, peak_hz, plane=None, plane_hz=(),
             work_fraction=hg.WORK_FRACTION, batch_seconds=.1, progress=None, pause=None):
         """Run under the machine-wide heavy-job lock so FDTD and Unity jobs never overlap."""
-        with hg.HeavyLock():
+        with contextlib.nullcontext() if hg.WSL else hg.HeavyLock():   # on the PC the lab's GPU gate replaces the lock
             return self._run(source, receivers, duration, peak_hz, plane, plane_hz, work_fraction, batch_seconds, progress, pause)
 
     def _run(self, source, receivers, duration, peak_hz, plane=None, plane_hz=(),
@@ -421,31 +417,31 @@ class Simulation:
         `plane=(axis, value)`. Only `work_fraction` of wall time is GPU work;
         `pause()`, if given, may block between batches (e.g. on battery power).
         """
-        grid, dt, dev = self.grid, self.dt, self.dev
+        grid, dt = self.grid, self.dt
         steps = int(math.ceil(duration / dt))
-        solid = self.solid.cpu().numpy().reshape(grid.shape)
+        solid = cp.asnumpy(self.solid).reshape(grid.shape)
         s_index, s_weight = trilinear_stencil(grid, np.zeros_like(solid), [source])
         if np.any(solid.ravel()[s_index] != 0):
             raise ValueError('Source stencil touches a solid cell.')
         r_index, r_weight = trilinear_stencil(grid, solid, receivers)
         q = pulse((np.arange(steps) + .5) * dt, peak_hz)
         # dp/dt = -rho c^2 div v + rho c^2 q delta, rho = 1 (cancels in H).
-        drive = torch.from_numpy((self.c ** 2 * dt / grid.spacing ** 3 * q).astype(np.float32)).to(dev)
-        s_index = torch.from_numpy(s_index[0]).to(dev)
-        s_weight = torch.from_numpy(s_weight[0].astype(np.float32)).to(dev)
-        r_index = torch.from_numpy(r_index).to(dev)
-        r_weight = torch.from_numpy(r_weight.astype(np.float32)).to(dev)
-        record = torch.zeros((steps + 1, len(r_index)), device=dev)
+        drive = cp.asarray((self.c ** 2 * dt / grid.spacing ** 3 * q).astype(np.float32))
+        s_index = cp.asarray(s_index[0])
+        s_weight = cp.asarray(s_weight[0].astype(np.float32))
+        r_index = cp.asarray(r_index)
+        r_weight = cp.asarray(r_weight.astype(np.float32))
+        record = cp.zeros((steps + 1, len(r_index)), cp.float32)
         planes = None
         if plane is not None:
             axis, value = plane
             u = (value - grid.origin[axis]) / grid.spacing - .5
             j0 = int(math.floor(u))
             frac = float(u - j0)
-            view = self.p.view(grid.shape)
-            layer = lambda j: view.select(axis, j)
+            view = self.p.reshape(grid.shape)
+            layer = lambda j: cp.take(view, j, axis=axis)
             w = 2 * math.pi * np.asarray(plane_hz, float)
-            planes = torch.zeros((len(w), 2) + tuple(np.delete(grid.shape, axis)), device=dev)
+            planes = cp.zeros((len(w), 2) + tuple(np.delete(grid.shape, axis)), cp.float32)
         timing = dict(gpuSeconds=0.0, wallSeconds=0.0, peakDriverBytes=0, peakFootprintBytes=0)
         watch = hg.SystemWatch()
         start = time.time()  # Wall clock; perf_counter stops while the system sleeps.
@@ -455,24 +451,25 @@ class Simulation:
             batch_end = steps
             while n < batch_end:
                 self.step()
-                self.p.index_add_(0, s_index, s_weight * drive[n])
+                self.p[s_index] += s_weight * drive[n]
                 record[n + 1] = (self.p[r_index] * r_weight).sum(1)
                 if planes is not None:
                     slab = (1 - frac) * layer(j0) + frac * layer(j0 + 1)
                     t = (n + 1) * dt
                     for f in range(len(w)):
-                        planes[f, 0].add_(slab, alpha=math.cos(w[f] * t) * dt)
-                        planes[f, 1].add_(slab, alpha=-math.sin(w[f] * t) * dt)
+                        planes[f, 0] += slab * (math.cos(w[f] * t) * dt)
+                        planes[f, 1] += slab * (-math.sin(w[f] * t) * dt)
                 n += 1
                 if (n & 15) == 0:
-                    torch.mps.synchronize()
+                    cp.cuda.Stream.null.synchronize()
                     if time.perf_counter() - t0 > batch_seconds:
                         break
-            torch.mps.synchronize()
+            cp.cuda.Stream.null.synchronize()
             busy = time.perf_counter() - t0
             timing['gpuSeconds'] += busy
-            used = max(torch.mps.driver_allocated_memory(), process_footprint())
-            timing['peakDriverBytes'] = max(timing['peakDriverBytes'], torch.mps.driver_allocated_memory())
+            pool = cp.get_default_memory_pool().total_bytes()
+            used = max(pool, process_footprint())
+            timing['peakDriverBytes'] = max(timing['peakDriverBytes'], pool)
             timing['peakFootprintBytes'] = max(timing['peakFootprintBytes'], used)
             if used > self.memory_limit:
                 raise MemoryError(f'Memory {used/GIB:.2f} GiB exceeded the guard.')
@@ -486,9 +483,9 @@ class Simulation:
         timing['wallSeconds'] = time.time() - start
         timing['steps'] = steps
         timing['gcellPerSecond'] = grid.cells * steps / timing['gpuSeconds'] / 1e9
-        out = dict(pressure=record.cpu().numpy(), source=q, dt=dt, timing=timing)
+        out = dict(pressure=cp.asnumpy(record), source=q, dt=dt, timing=timing)
         if planes is not None:
-            out['plane'] = (planes[:, 0] + 1j * planes[:, 1]).cpu().numpy()
+            out['plane'] = cp.asnumpy(planes[:, 0] + 1j * planes[:, 1])
         return out
 
 
@@ -609,16 +606,16 @@ def benchmark(sizes=(128, 192, 256, 320), steps=200, pml=16):
         sim = Simulation(grid, np.zeros(grid.shape, np.uint8))
         for _ in range(10):
             sim.step()
-        torch.mps.synchronize()
+        cp.cuda.Stream.null.synchronize()
         t0 = time.perf_counter()
         for _ in range(steps):
             sim.step()
-        torch.mps.synchronize()
+        cp.cuda.Stream.null.synchronize()
         seconds = time.perf_counter() - t0
         rows.append(dict(n=n, cells=grid.cells, steps=steps, seconds=seconds,
                          gcellPerSecond=grid.cells * steps / seconds / 1e9))
         del sim
-        torch.mps.empty_cache()
+        cp.get_default_memory_pool().free_all_blocks()
         time.sleep(4 * seconds)  # 20% duty between sizes.
     return rows
 
