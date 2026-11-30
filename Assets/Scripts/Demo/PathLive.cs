@@ -36,6 +36,8 @@ public sealed class PathLive : MonoBehaviour
     // Command line: -pathBudget MS. Off by default: it reads the profiler's per-sample GPU times, which only development
     // players and the editor report (README part 38).
     public float budgetMs;
+    // Live GPU audio batches dispatched before the oldest is read back (TakeRender.Settings.batchesInFlight); command line: -pathBatchesInFlight N.
+    public int batchesInFlight = 1;
     PathPopulationBudget budget;
     public float horizonSeconds = 6;
     public int leadSamples = 6144;
@@ -139,6 +141,8 @@ public sealed class PathLive : MonoBehaviour
         if (n >= 0 && n + 1 < args.Length) population = int.Parse(args[n + 1]);
         int b = Array.IndexOf(args, "-pathBudget");
         if (b >= 0 && b + 1 < args.Length) budgetMs = float.Parse(args[b + 1], System.Globalization.CultureInfo.InvariantCulture);
+        int f = Array.IndexOf(args, "-pathBatchesInFlight");
+        if (f >= 0 && f + 1 < args.Length) batchesInFlight = int.Parse(args[f + 1]);
         int r = Array.IndexOf(args, "-roomModes");
         if (r >= 0 && r + 1 < args.Length) roomModesBank = args[r + 1];
         Configure();
@@ -166,7 +170,7 @@ public sealed class PathLive : MonoBehaviour
         s.pathIterationCap = 16;   // the long-chain lottery (README part 28): unbiased, about a fifth off the tracer at equal noise
         s.responseStepSamples = 1024; s.fftSize = 1024; s.spectralHop = 256; s.transitionSamples = 512;
         s.maximumDelaySeconds = horizonSeconds; s.tailSamples = (int)(horizonSeconds * manager.sampleRate);
-        s.maximumResponsesPerBatch = 2; s.maximumPendingObservations = 16; s.maxBounces = 64; s.useBvh = true;
+        s.maximumResponsesPerBatch = 2; s.batchesInFlight = batchesInFlight; s.maximumPendingObservations = 16; s.maxBounces = 64; s.useBvh = true;
         s.methodRays = 512; s.methodRouletteFloor = 1e-6f; s.methodEdgeProbability = .5f; s.specularDetectionRadius = 2;
         s.delayFilter = TakeRender.DelayFilter.WindowedSinc; s.sincRadius = 16; s.airAbsorption = true;
         s.pathHistogramExport = s.pathHistogramImport = "";

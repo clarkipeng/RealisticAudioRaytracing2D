@@ -40,6 +40,8 @@ public static partial class TakeRender
         public int maximumSignalEvents=4096;
         public int maximumPendingObservations=16;
         public int maximumResponsesPerBatch=64;
+        [Tooltip("Live GPU audio: batches dispatched before the oldest one is read back (the GPU runs them back to back; 1 waits for each).")]
+        public int batchesInFlight=1;
         [Tooltip("Use local mesh hierarchies with refitted instance bounds for static and moving geometry.")]
         public bool useBvh;
         public Transport transport;
@@ -709,7 +711,7 @@ public static partial class TakeRender
     public static void Validate(Settings settings)
     {
         if (settings == null || (settings.listenerOutput!=ListenerOutput.Mono && settings.listenerOutput!=ListenerOutput.Binaural) || settings.responseStepSamples<=0 || settings.tailSamples<0 || settings.transitionSamples<0 || settings.transitionSamples>settings.responseStepSamples ||
-            !PositiveFinite(settings.maximumDelaySeconds) || settings.maximumSignalEvents<2 || settings.maximumPendingObservations<1 || settings.maximumResponsesPerBatch<1 ||
+            !PositiveFinite(settings.maximumDelaySeconds) || settings.maximumSignalEvents<2 || settings.maximumPendingObservations<1 || settings.maximumResponsesPerBatch<1 || settings.batchesInFlight<1 ||
             (settings.delayFilter!=DelayFilter.Linear && settings.delayFilter!=DelayFilter.WindowedSinc) || settings.sincRadius<2 || settings.sincRadius>int.MaxValue/2 ||
             !PositiveFinite(settings.speedOfSound) || !PositiveFinite(settings.referenceDistance) || !PositiveFinite(settings.minimumDistance))
             throw new ArgumentException("Invalid render settings.");

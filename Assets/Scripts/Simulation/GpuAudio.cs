@@ -12,7 +12,7 @@ internal sealed partial class GpuAudio : IDisposable
     readonly CommandBuffer commands;
     readonly TakeRender.Settings settings;
     readonly TakeRender.Signal[] signals;
-    readonly int pairs,listeners,channels,capacity,fft,bins,history,maximumBlock,slots,hopSlots;
+    readonly int pairs,listeners,channels,capacity,fft,bins,history,ring,maximumBlock,poseSlots,slots,hopSlots,depth;
     readonly RayTransport.Layout layout;
     readonly int reset,compare,commit,groups,match,filter,input,sum,inverse,write,materialGlobal,padGlobal,filterGlobal,inputGlobal,sumGlobal,saveGlobal,reverse,butterfly;
     readonly int[] kernels,transformKernels;
@@ -20,14 +20,18 @@ internal sealed partial class GpuAudio : IDisposable
     readonly ComputeBuffer args,hopArgs,headsPose,source,work,transform,output,sourceClocks;
     readonly int[] planeRows;
     readonly int[] filterOffsets;
-    readonly float[] download;
     readonly Vector4[] poses;
     readonly bool[] audibleSources;
-    readonly Action<AsyncGPUReadbackRequest> completion;
-    AsyncGPUReadbackRequest request;
-    bool initialized,pending,completed,failed,disposed;
-    long cursor,uploaded,responseSample,readbackStarted,readbackCompleted;
-    int requested,queued,poseCursor;
+    // The PCM readbacks in flight, oldest first (up to `depth`): each batch's readback is requested right after its
+    // commands, so the GPU runs the batches back to back while the CPU polls for the oldest.
+    sealed class Readback
+    {
+        public AsyncGPUReadbackRequest request;public float[] data;public int samples;public long started,finished;public bool done,failed;
+    }
+    readonly Queue<Readback> flights=new Queue<Readback>(),spare=new Queue<Readback>();
+    bool initialized,disposed;
+    long cursor,uploaded,responseSample;
+    int queued,poseCursor,poseBase;
     uint previousResponses,previousReused,previousFilters,previousInputFfts;
     const int Header=8,SumTiles=16,HopSlots=4;
     // The spectral hops rendered per batch (README part 58), at most the per-hop buffers' slots (4 below transforms of
@@ -39,16 +43,18 @@ internal sealed partial class GpuAudio : IDisposable
     // Profiling only (MeasurePathLiveBudget): the path kernels built once and then left (a bound on their cost).
     internal bool SkipPathKernels,SkipLateConvolution;   // (the late convolution left out: a bound on its cost)
     public int ResponseSupportSamples {get;private set;}
-    public bool IsPending=>pending;
+    public bool IsPending=>flights.Count>0;
+    bool Full=>flights.Count>=depth;
     public long UploadedBytes {get;private set;}
     public long ReadbackBytes {get;private set;}
     public static bool Selected(TakeRender.Settings settings,ComputeShader transport) =>
         transport!=null && settings.transport==TakeRender.Transport.Raytraced && settings.audioBackend==TakeRender.AudioBackend.Gpu &&
         // the offline histogram export and import are CPU features of PathReverb
         string.IsNullOrEmpty(settings.pathHistogramExport) && string.IsNullOrEmpty(settings.pathHistogramImport);
-    public GpuAudio(AcousticTake.Scene scene,int rate,TakeRender.Settings settings,TakeRender.Signal[] signals,int maximumResponses=1,bool transported=false)
+    public GpuAudio(AcousticTake.Scene scene,int rate,TakeRender.Settings settings,TakeRender.Signal[] signals,int maximumResponses=1,bool transported=false,int batchesInFlight=1)
     {
         Emission.Configure(scene,signals);AudioSourcePlane.ValidateRender(scene,settings);layout=new RayTransport.Layout(scene,settings);slots=layout.MaximumSlots;
+        depth=Math.Max(1,batchesInFlight);
         audibleSources=new bool[signals.Length];
         for(int s=0;s<signals.Length;s++)audibleSources[s]=scene.listeners.Length>1 || scene.sources[s].mutedListenerPlusOne!=1;
         this.settings=settings;this.signals=signals;listeners=scene.listeners.Length;channels=settings.ChannelsPerListener;pairs=signals.Length*listeners;
@@ -57,8 +63,11 @@ internal sealed partial class GpuAudio : IDisposable
         fft=1;while(fft<settings.fftSize+taps+settings.spectralHop-2)fft=checked(fft*2);bins=fft/2+1;
         hopSlots=fft<=2048?HopSlots:1;hopBatch=hopSlots;
         history=checked((int)settings.HistorySamples(rate)+fft+maximumBlock);
-        download=new float[checked(maximumBlock*listeners*channels+Header)];
-        poses=new Vector4[listeners*2];completion=Complete;
+        // The source ring keeps the history, the batch being prepared and, at depth > 1, the samples each batch in flight
+        // still reads while the next one is uploaded.
+        ring=checked(history+(depth-1)*maximumBlock);
+        poses=new Vector4[listeners*2];poseSlots=poses.Length*maximumResponses;
+        for(int i=0;i<depth;i++)spare.Enqueue(new Readback {data=new float[checked(maximumBlock*listeners*channels+Header)]});
         var asset=Resources.Load<ComputeShader>("Acoustics/GpuAudio");
         if(asset==null)throw new InvalidOperationException("Missing GPU audio compute shader.");
         try
@@ -83,9 +92,9 @@ internal sealed partial class GpuAudio : IDisposable
             args=Buffer("AudioArgs",pairs*6,4,ComputeBufferType.IndirectArguments|ComputeBufferType.Structured);args.SetData(new uint[pairs*6]);
             hopArgs=Buffer("AudioHopArgs",6,4,ComputeBufferType.IndirectArguments|ComputeBufferType.Structured);hopArgs.SetData(new uint[6]);
             Buffer("AudioTable",checked(pairs*hash),8);Buffer("AudioHeads",capacity,4);Buffer("AudioNext",capacity,4);Buffer("AudioBlends",checked(hopSlots*2*capacity),32);
-            headsPose=Buffer("AudioHeadsPose",checked(poses.Length*maximumResponses),16);
+            headsPose=Buffer("AudioHeadsPose",checked(poseSlots*depth),16);
             Buffer("AudioHeadHistory",poses.Length*2,16);
-            source=Buffer("AudioSource",checked(signals.Length*history),4,mode:ComputeBufferMode.SubUpdates);
+            source=Buffer("AudioSource",checked(signals.Length*ring),4,mode:ComputeBufferMode.SubUpdates);
             // One immutable PCM upload per plane clip; only event clocks/gain stream per source.
             planeRows=new int[signals.Length];Array.Fill(planeRows,-1);
             var clipInfo=new ClipInfo[signals.Length];var clipData=new List<float>();
@@ -100,7 +109,7 @@ internal sealed partial class GpuAudio : IDisposable
             }
             Buffer("AudioClipInfo",clipInfo.Length,16).SetData(clipInfo);
             var clips=Buffer("AudioClips",Math.Max(1,clipData.Count),4);if(clipData.Count>0)clips.SetData(clipData);
-            sourceClocks=Buffer("AudioSourceClocks",Math.Max(1,checked(planeCount*history)),16,mode:ComputeBufferMode.SubUpdates);
+            sourceClocks=Buffer("AudioSourceClocks",Math.Max(1,checked(planeCount*ring)),16,mode:ComputeBufferMode.SubUpdates);
 
             // Material spectra are shared by both ears. Head endpoints reuse scratch per bank's hop.
             // The immutable self-monitor mask changes storage, never source/listener IDs.
@@ -124,7 +133,7 @@ internal sealed partial class GpuAudio : IDisposable
             work=Buffer("AudioWork",Math.Max(1,checked(hopSlots*filterCapacity*workStride)),8);
             transform=fft>2048?Buffer("AudioTransform",checked(Math.Max(maximumGroups,listeners*channels)*fft),8):work;
             Buffer("AudioBlocks",checked(hopSlots*2*listeners*channels*settings.spectralHop),4).SetData(new float[hopSlots*2*listeners*channels*settings.spectralHop]);
-            output=Buffer("AudioOutput",download.Length,4);
+            output=Buffer("AudioOutput",maximumBlock*listeners*channels+Header,4);
             var twiddles=new Vector2[1024];for(int j=0;j<twiddles.Length;j++)twiddles[j]=new Vector2((float)Math.Cos(-2*Math.PI*j/2048),(float)Math.Sin(-2*Math.PI*j/2048));
             Buffer("AudioTwiddles",twiddles.Length,8).SetData(twiddles);
             PrepareEars(hrtf);
@@ -136,11 +145,11 @@ internal sealed partial class GpuAudio : IDisposable
                 EnablePathDenoiser(denoise,weights,header);
             }
             Set("AudioPairs",pairs);Set("AudioListeners",listeners);Set("AudioChannels",channels);Set("AudioCapacity",capacity);Set("AudioHashSize",hash);
-            Set("AudioSize",settings.fftSize);Set("AudioFft",fft);Set("AudioBins",bins);Set("AudioHop",settings.spectralHop);Set("AudioRate",rate);Set("AudioHrir",taps);Set("AudioHistory",history);
+            Set("AudioSize",settings.fftSize);Set("AudioFft",fft);Set("AudioBins",bins);Set("AudioHop",settings.spectralHop);Set("AudioRate",rate);Set("AudioHrir",taps);Set("AudioHistory",ring);
             Set("AudioWorkStride",workStride);
             Set("AudioRadius",settings.sincRadius);Set("AudioSinc",settings.delayFilter==TakeRender.DelayFilter.WindowedSinc?1:0);
             Set("AudioLatency",settings.fftSize/2+(settings.delayFilter==TakeRender.DelayFilter.WindowedSinc?settings.sincRadius:0));shader.SetFloat("AudioMaximumDelay",settings.maximumDelaySeconds);
-            NumericBytes+=(long)download.Length*4+poses.Length*16L+audibleSources.Length+filterOffsets.Length*4L+
+            NumericBytes+=(long)(maximumBlock*listeners*channels+Header)*4*(depth+1)+poses.Length*16L+audibleSources.Length+filterOffsets.Length*4L+
                 (layout.Owners.Length+layout.RayCounts.Length+layout.GroupLimits.Length)*4L+(layout.Ranges.Length+layout.DirectSites.Length)*8L;
             Submit();
         }
@@ -172,7 +181,7 @@ internal sealed partial class GpuAudio : IDisposable
     // late: the solved frame's late energy; default renders no late field.
     public void SetResponse(long sample,bool cut,ComputeBuffer arrivals,int offset,AcousticTake.Scene scene,AcousticTake.State[] states,long? anchor=null,AcousticTake.State[] headStates=null,RayTransport.LateFrame late=default)
     {
-        if(disposed || pending || sample!=cursor)throw new InvalidOperationException("GPU response must match the owned audio cursor.");
+        if(disposed || Full || sample!=cursor)throw new InvalidOperationException("GPU response must match the owned audio cursor.");
         int changed=0;headStates??=states;
         foreach(var state in states)cut|=(state.flags&AcousticTake.StateFlags.Cut)!=0;
         for(int l=0;l<listeners;l++)
@@ -185,8 +194,8 @@ internal sealed partial class GpuAudio : IDisposable
             if(poses[listeners+l].x!=motion.x)changed|=2; // Activity changes group membership; head motion does not.
             poses[l]=rotation;poses[listeners+l]=motion;
         }
-        headsPose.SetData(poses,0,poseCursor*poses.Length,poses.Length);UploadedBytes+=poses.Length*16;
-        Set("AudioPoseOffset",poseCursor*poses.Length);poseCursor++;
+        int pose=poseBase+poseCursor*poses.Length;headsPose.SetData(poses,0,pose,poses.Length);UploadedBytes+=poses.Length*16;
+        Set("AudioPoseOffset",pose);poseCursor++;
         foreach(int k in kernels)commands.SetComputeBufferParam(shader,k,"AudioArrivals",arrivals);
         Set("AudioOffset",offset);Set("AudioChanged",changed);Set("AudioInitialized",initialized?1:0);Set("AudioCut",cut?1:0);Clock("AudioResponseSample",sample);Clock("AudioSolveSample",anchor??sample);
         commands.BeginSample("Acoustics.GPU.Compare");
@@ -235,23 +244,22 @@ internal sealed partial class GpuAudio : IDisposable
     }
     public void PrepareInput(long end)
     {
-        if(disposed || pending || queued!=0 || end<cursor || end-cursor>maximumBlock)throw new InvalidOperationException("Source uploads require a completed previous batch and a bounded input range.");
+        if(disposed || Full || queued!=0 || end<cursor || end-cursor>maximumBlock)throw new InvalidOperationException("Source uploads require a completed previous batch and a bounded input range.");
         for(int s=0;s<signals.Length;s++)if(audibleSources[s] && signals[s].ReadyEnd<end)throw new InvalidOperationException("GPU source input is not finalized.");
         while(uploaded<end)
         {
-            int ring=(int)(uploaded%history),count=(int)Math.Min(Math.Min(end-uploaded,history-ring),maximumBlock);
+            int at=(int)(uploaded%ring),count=(int)Math.Min(Math.Min(end-uploaded,ring-at),maximumBlock);
             for(int s=0;s<signals.Length;s++)
             {
-                // The previous PCM readback fences all source readers. Write this batch
-                // before dispatch, retaining history + the entire pending batch in the ring.
+                // The ring retains the history and every batch in flight, so these slots are read by no queued work.
                 if(planeRows[s]>=0)
                 {
-                    var clock=sourceClocks.BeginWrite<TakeRender.Signal.ClipClock>(planeRows[s]*history+ring,count);
+                    var clock=sourceClocks.BeginWrite<TakeRender.Signal.ClipClock>(planeRows[s]*ring+at,count);
                     try {for(int n=0;n<count;n++)clock[n]=audibleSources[s]?signals[s].ReadClipClock(uploaded+n):default;}
                     finally {sourceClocks.EndWrite<TakeRender.Signal.ClipClock>(count);}
                     UploadedBytes+=count*16L;continue;
                 }
-                var mapped=source.BeginWrite<float>(s*history+ring,count);
+                var mapped=source.BeginWrite<float>(s*ring+at,count);
                 try {for(int n=0;n<count;n++)mapped[n]=audibleSources[s]?signals[s].Read(uploaded+n):0;}
                 finally {source.EndWrite<float>(count);}
                 UploadedBytes+=count*4L;
@@ -261,7 +269,7 @@ internal sealed partial class GpuAudio : IDisposable
     }
     public void QueueRender(long sample,int count)
     {
-        if(disposed || pending || sample!=cursor || count<1 || count>maximumBlock-queued)throw new InvalidOperationException("Invalid GPU audio submission.");
+        if(disposed || Full || sample!=cursor || count<1 || count>maximumBlock-queued)throw new InvalidOperationException("Invalid GPU audio submission.");
         if(!initialized)throw new InvalidOperationException("GPU audio needs a response before rendering.");
         // Uploaded samples were finalized by PrepareInput and remain owned for this batch.
         long need=InputEnd(checked(sample+count));
@@ -294,7 +302,7 @@ internal sealed partial class GpuAudio : IDisposable
     // The hop whose block starts at `block`: its clock, its source ring position and readable range, and its slot.
     void SetHop(long block,long end)
     {
-        Clock("AudioBlockSample",block);Set("AudioRingAt",(int)(block%history));Set("AudioBlockNegative",block<=int.MaxValue?1:0);
+        Clock("AudioBlockSample",block);Set("AudioRingAt",(int)(block%ring));Set("AudioBlockNegative",block<=int.MaxValue?1:0);
         Set("AudioAvailableStart",checked((int)(Math.Max(0,uploaded-history)-block)));Set("AudioAvailableEnd",checked((int)(Math.Max(uploaded,end)-block)));
         Set("AudioHopSlot",(int)(block/settings.spectralHop%hopSlots));
     }
@@ -318,13 +326,18 @@ internal sealed partial class GpuAudio : IDisposable
     }
     public void BeginReadback()
     {
-        if(disposed || pending || queued==0)throw new InvalidOperationException("No queued GPU audio to read back.");
-        requested=queued;queued=0;poseCursor=0;
-        completed=false;failed=false;int bytes=checked((requested*listeners*channels+Header)*4);ReadbackBytes+=bytes;
-        readbackStarted=System.Diagnostics.Stopwatch.GetTimestamp();
-        if(SystemInfo.supportsAsyncGPUReadback)request=AsyncGPUReadback.Request(output,bytes,0,completion);
-        else {output.GetData(download,0,0,bytes/4);readbackCompleted=System.Diagnostics.Stopwatch.GetTimestamp();completed=true;}
-        pending=true;
+        if(disposed || Full || queued==0)throw new InvalidOperationException("No queued GPU audio to read back, or every readback slot is in flight.");
+        var slot=spare.Dequeue();slot.samples=queued;queued=0;poseCursor=0;poseBase=(poseBase+poseSlots)%(poseSlots*depth);
+        slot.done=slot.failed=false;int bytes=checked((slot.samples*listeners*channels+Header)*4);ReadbackBytes+=bytes;
+        slot.started=System.Diagnostics.Stopwatch.GetTimestamp();
+        if(SystemInfo.supportsAsyncGPUReadback)
+            slot.request=AsyncGPUReadback.Request(output,bytes,0,value=>
+            {
+                slot.failed=value.hasError;if(!slot.failed){var data=value.GetData<float>();Unity.Collections.NativeArray<float>.Copy(data,slot.data,data.Length);}
+                slot.finished=System.Diagnostics.Stopwatch.GetTimestamp();slot.done=true;
+            });
+        else {output.GetData(slot.data,0,0,bytes/4);slot.finished=System.Diagnostics.Stopwatch.GetTimestamp();slot.done=true;}
+        flights.Enqueue(slot);
     }
     public void CompletePreparation()
     {
@@ -332,21 +345,19 @@ internal sealed partial class GpuAudio : IDisposable
         if(fence.hasError)throw new InvalidOperationException("GPU audio preparation failed.");
         poseCursor=0;
     }
-    void Complete(AsyncGPUReadbackRequest value)
-    {
-        failed=value.hasError;if(!failed){var data=value.GetData<float>();Unity.Collections.NativeArray<float>.Copy(data,download,data.Length);}
-        readbackCompleted=System.Diagnostics.Stopwatch.GetTimestamp();completed=true;
-    }
+    // The oldest readback in flight: its PCM when it has arrived (waiting for it when asked), else false.
     public bool TryComplete(float[] pcm,bool wait=false)
     {
-        if(!pending)throw new InvalidOperationException("No GPU audio submission is owned.");
-        if(!completed){if(wait)request.WaitForCompletion();else request.Update();}if(!completed)return false;
-        pending=false;if(failed)throw new InvalidOperationException("GPU audio readback failed.");
-        double latency=(double)(readbackCompleted-readbackStarted)/System.Diagnostics.Stopwatch.Frequency;
+        if(flights.Count==0)throw new InvalidOperationException("No GPU audio submission is owned.");
+        var slot=flights.Peek();
+        if(!slot.done){if(wait)slot.request.WaitForCompletion();else slot.request.Update();}if(!slot.done)return false;
+        flights.Dequeue();spare.Enqueue(slot);if(slot.failed)throw new InvalidOperationException("GPU audio readback failed.");
+        var download=slot.data;
+        double latency=(double)(slot.finished-slot.started)/System.Diagnostics.Stopwatch.Frequency;
         Diagnostics.readbacks++;Diagnostics.readbackSeconds+=latency;Diagnostics.maximumReadbackSeconds=Math.Max(Diagnostics.maximumReadbackSeconds,latency);
-        Diagnostics.maximumConsumeDelaySeconds=Math.Max(Diagnostics.maximumConsumeDelaySeconds,TakeRender.Elapsed(readbackCompleted));
+        Diagnostics.maximumConsumeDelaySeconds=Math.Max(Diagnostics.maximumConsumeDelaySeconds,TakeRender.Elapsed(slot.finished));
         if(download[0]!=0)throw new InvalidOperationException("GPU audio validation failed ("+download[0]+"): 1 invalid path, 2 missing source history, 3 non-finite audio, 4 invalid path grouping, 5 geometric group capacity mismatch.");
-        ResponseSupportSamples=Math.Max(lateSupport,(int)download[1]);int length=requested*listeners*channels;
+        ResponseSupportSamples=Math.Max(lateSupport,(int)download[1]);int length=slot.samples*listeners*channels;
         uint responses=unchecked((uint)BitConverter.SingleToInt32Bits(download[2])),reused=unchecked((uint)BitConverter.SingleToInt32Bits(download[3]));
         Diagnostics.responseUpdates+=unchecked(responses-previousResponses);Diagnostics.reusedResponses+=unchecked(reused-previousReused);
         previousResponses=responses;previousReused=reused;
@@ -360,7 +371,7 @@ internal sealed partial class GpuAudio : IDisposable
     public void Render(long sample,int count,float[] pcm) {QueueRender(sample,count);BeginReadback();TryComplete(pcm,true);}
     public void Dispose()
     {
-        if(disposed)return;if(pending && !completed)request.WaitForCompletion();pending=false;disposed=true;
+        if(disposed)return;foreach(var slot in flights)if(!slot.done)slot.request.WaitForCompletion();flights.Clear();disposed=true;
         DisposePath();foreach(var buffer in owned)buffer.Dispose();owned.Clear();
         commands?.Dispose();
         if(shader!=null){if(Application.isPlaying)UnityEngine.Object.Destroy(shader);else UnityEngine.Object.DestroyImmediate(shader);}

@@ -30,12 +30,21 @@ public static partial class TakeRender
         Observation[] observations;
         int head,pending,retained,batchCount;
         long batchFirst,batchEnd,previousResponse=-1;
-        bool batchActive,batchReady,audioQueued,audioReady,batchDiagnostics,prepared;
+        bool batchActive,batchReady,batchDiagnostics,prepared;
+        // GPU audio: batches dispatched and not yet read back, oldest first, so the GPU runs them back to back; the
+        // oldest read back sits in gpuBlock (`ready`, with the transport behind it done or not) until it is published.
+        struct Flight {public long first,end,dispatchedAt;public int count;}
+        readonly Queue<Flight> flights=new Queue<Flight>();
+        Flight ready;
+        long dispatched;
+        bool audioReady,transportDone;
         readonly List<long> cuts=new List<long>();
         public long Cursor {get;private set;}
         public double SolveSeconds,AudioSeconds,ResponsePreparationSeconds,MaximumSolveSeconds;
         public int ResponseCount,MaximumPendingObservations;
         public int PendingObservations => pending;
+        // GPU audio batches dispatched and not yet fully published.
+        public int BatchesInFlight => flights.Count+(audioReady?1:0);
         public bool CanObserve => pending<settings.maximumPendingObservations;
         public int RetainedEvents { get { int count=cuts.Count; foreach (var signal in signals) count+=signal.RetainedEvents; return count; } }
         public double CompletionSeconds => solver.CompletionSeconds;
@@ -76,7 +85,7 @@ public static partial class TakeRender
                 if(GpuAudio.Selected(settings,shader))
                 {
                     gpuBlock=new float[checked(block.Length*settings.maximumResponsesPerBatch)];
-                    gpuAudio=new GpuAudio(scene,rate,settings,signals,settings.maximumResponsesPerBatch,transported:true);
+                    gpuAudio=new GpuAudio(scene,rate,settings,signals,settings.maximumResponsesPerBatch,transported:true,batchesInFlight:settings.batchesInFlight);
                 }
                 else mixer=new Mixer(scene,rate,settings,signals);
                 solver=new TransportSolver(scene,geometry,settings,shader,settings.maximumResponsesPerBatch,rate,gpuAudio==null,methodAudio:true);
@@ -117,7 +126,7 @@ public static partial class TakeRender
         }
         void Enqueue(long from,long to,AcousticTake.State[] left,AcousticTake.State[] right,long end,Action<long,float[],int> output)
         {
-            if (!CanObserve) throw new InvalidOperationException($"Live observation queue is full: rendered={Cursor}, observed={to}, sourceReady={ReadyEnd}, outputRead={queue?.ReadSample}, outputWritten={queue?.WrittenSample}, batchEnd={batchEnd}, GPU pending={audioQueued && !audioReady}. Reduce live compute cost.");
+            if (!CanObserve) throw new InvalidOperationException($"Live observation queue is full: rendered={Cursor}, observed={to}, sourceReady={ReadyEnd}, outputRead={queue?.ReadSample}, outputWritten={queue?.WrittenSample}, batchEnd={batchEnd}, GPU batches in flight={BatchesInFlight}. Reduce live compute cost.");
             if (from>to || to>end || left.Length!=evaluated.Length || right.Length!=evaluated.Length) throw new ArgumentException("Invalid observation.");
             if(pending+retained==observations.Length)
             {
@@ -183,7 +192,8 @@ public static partial class TakeRender
             AcousticTake.Interpolate(Math.Min(sample,observed.to),observed.from,observed.to,sampleRate,observed.left,observed.right,state);
             if(sample>observed.to)FreezeMotion(state);
         }
-        void PrepareBatch()
+        // The batch from `from`: its response states, and its transport dispatched. False when nothing can start yet.
+        bool PrepareBatch(long from)
         {
             var newest=observations[(head+pending-1)%observations.Length];
             long knownEnd=Math.Min(WritableEnd,newest.end);
@@ -191,16 +201,16 @@ public static partial class TakeRender
             // A procedural response includes births through the following interval.
             // Wait for complete input intervals so future birth poses are measured.
             if(bursts && !Finishing)knownEnd=knownEnd/settings.responseStepSamples*settings.responseStepSamples;
-            batchFirst=Cursor%settings.responseStepSamples==0?Cursor:Cursor+settings.responseStepSamples-Cursor%settings.responseStepSamples;
-            batchEnd=Math.Min(knownEnd,checked((Cursor/settings.responseStepSamples+settings.maximumResponsesPerBatch)*settings.responseStepSamples));
+            batchFirst=from%settings.responseStepSamples==0?from:from+settings.responseStepSamples-from%settings.responseStepSamples;
+            batchEnd=Math.Min(knownEnd,checked((from/settings.responseStepSamples+settings.maximumResponsesPerBatch)*settings.responseStepSamples));
             // Bound live submissions by playback lead, retaining batching when catching up.
-            if(queue!=null)batchEnd=Math.Min(batchEnd,Cursor+Math.Max(settings.responseStepSamples,lead));
+            if(queue!=null)batchEnd=Math.Min(batchEnd,from+Math.Max(settings.responseStepSamples,lead));
             // Path GPU audio reads half a partition ahead within a block (GpuAudio.InputEnd): stop at a partition
             // boundary until the source has the samples.
-            if(gpuAudio!=null && gpuAudio.InputEnd(batchEnd)>ReadyEnd)batchEnd=Math.Max(Cursor,batchEnd/settings.LatePartition*settings.LatePartition);
+            if(gpuAudio!=null && gpuAudio.InputEnd(batchEnd)>ReadyEnd)batchEnd=Math.Max(from,batchEnd/settings.LatePartition*settings.LatePartition);
             batchCount=batchEnd<=batchFirst?0:(int)(1+(batchEnd-1-batchFirst)/settings.responseStepSamples);
-            if(batchEnd<=Cursor)return;
-            if(!prepared && Cursor==0 && settings.ResponseSample(0)>0)
+            if(batchEnd<=from)return false;
+            if(!prepared && from==0 && settings.ResponseSample(0)>0)
             {
                 EvaluateObserved(0,evaluated);solver.Solve(evaluated,paths);
                 if(gpuAudio!=null){gpuAudio.SetResponse(0,true,solver.RayBuffer,0,scene,evaluated,0,late:solver.Late(0));gpuAudio.CompletePreparation();}
@@ -221,7 +231,8 @@ public static partial class TakeRender
                 long start=Stopwatch.GetTimestamp();solver.BeginSolve(batchStates,batchCount,batchDiagnostics);
                 double elapsed=Elapsed(start);SolveSeconds+=elapsed;MaximumSolveSeconds=Math.Max(MaximumSolveSeconds,elapsed);
             }
-            batchActive=true;batchReady=batchCount==0;audioQueued=audioReady=false;
+            batchReady=batchCount==0;
+            return true;
         }
         void ApplyResponse(long sample)
         {
@@ -238,18 +249,10 @@ public static partial class TakeRender
             ResponseCount++;
             if(gpuAudio==null)ResponseApplied?.Invoke(sample+lead,queue==null?-1:queue.ReadSample,paths);
         }
-        bool CompleteBatch(bool wait)
+        // The batch's diagnostic paths, read back to the CPU (and, with GPU audio, shown to ResponseApplied).
+        bool CompleteDiagnostics(bool wait)
         {
-            if(batchReady)return true;
-            if (!batchDiagnostics)
-            {
-                if (!audioReady) return false;
-                solver.CompleteAfterGpuAudio();
-                batchReady = true;
-                return true;
-            }
             if(!solver.TryComplete(batchPaths,wait))return false;
-            batchReady=true;
             if(gpuAudio!=null && ResponseApplied!=null)
                 for(int f=0;f<batchCount;f++)
                 {
@@ -258,45 +261,73 @@ public static partial class TakeRender
                 }
             return true;
         }
-        long audioFirst,dispatchedAt,preparedAt;
+        // At most this many batches dispatched and not fully published; diagnostics (ResponseApplied) read each batch back first.
+        int Depth=>ResponseApplied!=null?1:settings.batchesInFlight;
+        // Prepares the batch from `dispatched` and queues its transport, audio and readback on the GPU.
+        bool Dispatch()
+        {
+            if(WritableEnd<=dispatched)return false;
+            long preparedAt=Stopwatch.GetTimestamp(),first=dispatched;
+            if(!PrepareBatch(first))return false;
+            // Transport and DSP stay ordered on the GPU; diagnostic readback is not a prerequisite for submitting audio.
+            // Submit every known interval together: a readback per observation would limit throughput to the GPU completion cadence.
+            gpuAudio.PrepareInput(gpuAudio.InputEnd(batchEnd));
+            for(long sample=first;sample<batchEnd;)
+            {
+                if(sample%settings.responseStepSamples==0)ApplyResponse(sample);
+                int length=(int)Math.Min(batchEnd-sample,settings.responseStepSamples-sample%settings.responseStepSamples);
+                long start=Stopwatch.GetTimestamp();gpuAudio.QueueRender(sample,length);AudioSeconds+=Elapsed(start);sample+=length;
+            }
+            gpuAudio.BeginReadback();dispatched=batchEnd;
+            flights.Enqueue(new Flight{first=first,end=batchEnd,count=batchCount,dispatchedAt=Stopwatch.GetTimestamp()});
+            trace?.Add(LiveTrace.Kind.Dispatch,Cursor,queue,pending,batchFirst,batchEnd,batchCount,Elapsed(preparedAt)*1000);
+            return true;
+        }
+        // The oldest batch's PCM in gpuBlock, and its transport done; false while it is in flight (the GPU meanwhile gets every further batch the observations allow).
+        bool GpuBlockReady(bool wait)
+        {
+            while(BatchesInFlight<Depth && Dispatch()){}
+            if(!audioReady)
+            {
+                if(flights.Count==0)return false;
+                long completion=Stopwatch.GetTimestamp();bool done=gpuAudio.TryComplete(gpuBlock,wait);AudioSeconds+=Elapsed(completion);
+                if(!done)return false;
+                ready=flights.Dequeue();audioReady=true;transportDone=ready.count==0;
+                trace?.Add(LiveTrace.Kind.Ready,Cursor,queue,pending,batchFirst,ready.end,ready.count,Elapsed(ready.dispatchedAt)*1000);
+            }
+            if(!transportDone)
+            {
+                if(batchDiagnostics){if(!CompleteDiagnostics(wait))return false;}
+                else solver.CompleteAfterGpuAudio();
+                transportDone=true;
+            }
+            return true;
+        }
         bool RenderTo(Observation frame,bool wait)
         {
             while(Cursor<frame.end)
             {
-                if(!batchActive) {if(WritableEnd<=Cursor)return false;preparedAt=Stopwatch.GetTimestamp();PrepareBatch();if(!batchActive)return false;}
-                if(gpuAudio==null && !CompleteBatch(wait))return false;
-                if(gpuAudio!=null && !audioReady)
+                long blockEnd;
+                if(gpuAudio!=null){if(!GpuBlockReady(wait))return false;blockEnd=ready.end;}
+                else
                 {
-                    if(!audioQueued)
+                    if(!batchActive)
                     {
-                        audioFirst=Cursor;gpuAudio.PrepareInput(gpuAudio.InputEnd(batchEnd));
-                        // Transport and DSP stay ordered on the GPU; diagnostic
-                        // readback is not a prerequisite for submitting audio.
-                        // Submit every known interval together. A readback per observation
-                        // would limit throughput to the GPU completion cadence.
-                        for(long sample=Cursor;sample<batchEnd;)
-                        {
-                            if(sample%settings.responseStepSamples==0)ApplyResponse(sample);
-                            int length=(int)Math.Min(batchEnd-sample,settings.responseStepSamples-sample%settings.responseStepSamples);
-                            long start=Stopwatch.GetTimestamp();gpuAudio.QueueRender(sample,length);AudioSeconds+=Elapsed(start);sample+=length;
-                        }
-                        gpuAudio.BeginReadback();audioQueued=true;dispatchedAt=Stopwatch.GetTimestamp();
-                        trace?.Add(LiveTrace.Kind.Dispatch,Cursor,queue,pending,batchFirst,batchEnd,batchCount,Elapsed(preparedAt)*1000);
+                        if(WritableEnd<=Cursor || !PrepareBatch(Cursor))return false;
+                        batchActive=true;
                     }
-                    long completion=Stopwatch.GetTimestamp();audioReady=gpuAudio.TryComplete(gpuBlock,wait);AudioSeconds+=Elapsed(completion);
-                    if(!audioReady)return false;
-                    trace?.Add(LiveTrace.Kind.Ready,Cursor,queue,pending,batchFirst,batchEnd,batchCount,Elapsed(dispatchedAt)*1000);
+                    if(!batchReady){if(!CompleteDiagnostics(wait))return false;batchReady=true;}
+                    if(Cursor%settings.responseStepSamples==0)ApplyResponse(Cursor);
+                    blockEnd=batchEnd;
                 }
-                if(gpuAudio!=null && !CompleteBatch(wait))return false;
-                if(gpuAudio==null && Cursor%settings.responseStepSamples==0)ApplyResponse(Cursor);
-                int count=(int)Math.Min(Math.Min(frame.end,batchEnd)-Cursor,settings.responseStepSamples-Cursor%settings.responseStepSamples);
+                int count=(int)Math.Min(Math.Min(frame.end,blockEnd)-Cursor,settings.responseStepSamples-Cursor%settings.responseStepSamples);
                 long audioStart=Stopwatch.GetTimestamp();
-                if(gpuAudio!=null)Array.Copy(gpuBlock,checked((int)(Cursor-audioFirst)*scene.listeners.Length*settings.ChannelsPerListener),block,0,count*scene.listeners.Length*settings.ChannelsPerListener);
+                if(gpuAudio!=null)Array.Copy(gpuBlock,checked((int)(Cursor-ready.first)*scene.listeners.Length*settings.ChannelsPerListener),block,0,count*scene.listeners.Length*settings.ChannelsPerListener);
                 else mixer.Render(Cursor,count,block);
                 AudioSeconds+=Elapsed(audioStart);
                 queue?.Publish(Cursor+lead,block,count,scene.listeners.Length*settings.ChannelsPerListener,listener*settings.ChannelsPerListener);
                 frame.output?.Invoke(Cursor,block,count);Cursor+=count;
-                if(Cursor==batchEnd)batchActive=false;
+                if(Cursor==blockEnd){if(gpuAudio!=null)audioReady=false;else batchActive=false;}
             }
             return true;
         }

@@ -1,9 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using UnityEngine;
 
-// One owner and at most one in-flight response batch. Steady live work does not wait;
+// One owner; at most one in-flight diagnostic batch, or several GPU-only ones (their audio reads them in order). Steady live work does not wait;
 // startup, shutdown and offline work may wait. Buffers outlive their request.
 //
 // Two transports: Raytraced runs the path method on the GPU (MethodTransport); it needs `shader`, the path
@@ -53,7 +54,9 @@ public sealed class TransportSolver : IDisposable
     bool pending, disposed, readDirect = true;
     bool completed;
     long submitted;
-    public bool IsPending => pending;
+    // GPU-only batches (no diagnostic readback), oldest first, each until the GPU audio readback behind it completes.
+    readonly Queue<long> gpuBatches = new Queue<long>();
+    public bool IsPending => pending || gpuBatches.Count > 0;
     public double CompletionSeconds { get; private set; }
     public double MaximumCompletionSeconds { get; private set; }
     public long PairPrimitiveUpperBound { get; private set; }
@@ -216,7 +219,7 @@ public sealed class TransportSolver : IDisposable
     {
         using (solveMarker.Auto())
         {
-            if (disposed || pending)
+            if (disposed || pending || (diagnostics && gpuBatches.Count > 0))
                 throw new InvalidOperationException(
                     "Solver is disposed or already owns an in-flight response.");
             if (frames < 1 || frames > maximumFrames || state.Length < frames * scene.objects.Length)
@@ -232,7 +235,7 @@ public sealed class TransportSolver : IDisposable
             activeFrames = frames;
             submitted = Stopwatch.GetTimestamp();
             completed = false;
-            pending = true;
+            pending = diagnostics;
             try
             {
                 if (method != null)
@@ -263,6 +266,7 @@ public sealed class TransportSolver : IDisposable
                     }
                 }
                 completed = true;
+                if (!diagnostics) gpuBatches.Enqueue(submitted);
                 CountSolve();
             }
             catch
@@ -288,14 +292,13 @@ public sealed class TransportSolver : IDisposable
         Array.Copy(completedPaths, output, activeFrames * pairs);
         return true;
     }
-    // The caller must first complete a GPU readback that follows this transport
-    // batch on the same GPU queue. That readback also fences these scene buffers.
+    // The caller must first complete the GPU readback that follows the oldest GPU-only
+    // batch on the same GPU queue.
     internal void CompleteAfterGpuAudio()
     {
-        if (!pending || disposed || readDirect)
+        if (gpuBatches.Count == 0 || disposed)
             throw new InvalidOperationException("No GPU-only batch to complete.");
-        pending = false;
-        double elapsed = TakeRender.Elapsed(submitted);
+        double elapsed = TakeRender.Elapsed(gpuBatches.Dequeue());
         CompletionSeconds += elapsed;
         MaximumCompletionSeconds = Math.Max(MaximumCompletionSeconds, elapsed);
     }
