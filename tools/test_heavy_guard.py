@@ -75,6 +75,18 @@ class HeavyGuardTests(unittest.TestCase):
         self.assertEqual(out, 'free')
 
 
+    def test_gpu_gate_takes_the_unity_lock_first_and_holds_it_through_the_gate(self):
+        # The gate process must hold the lock (lab order: Unity, then GPU), so no job sits in a card slot waiting for Unity.
+        gate = Path(self._tmp.name) / 'gate'
+        gate.write_text('#!/bin/sh\nflock -n "$LOCK" true && echo free || echo held\necho "held-env=$HEAVY_JOB_LOCK_HELD"\n')
+        gate.chmod(0o755)
+        code = (f'import sys; sys.path.insert(0, {str(Path(hg.__file__).parent)!r}); import heavy_guard as hg; from pathlib import Path; '
+                f'hg.WSL, hg.GATE, hg.LOCK_PATH, hg.start_problem = True, Path({str(gate)!r}), Path({str(hg.LOCK_PATH)!r}), lambda: None; '
+                'hg.gpu_gate()')
+        env = {k: v for k, v in os.environ.items() if k not in (hg.GATED_ENV, 'AGENTWORLD_GPU_JOB', hg.HELD_ENV)}
+        out = subprocess.run([sys.executable, '-c', code], env={**env, 'LOCK': str(hg.LOCK_PATH)}, capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.stdout.split(), ['held', 'held-env=1'], out.stderr)
+
     def test_start_allows_warning_pressure_but_not_critical_or_low_memory(self):
         with mock.patch.object(hg, 'memory_pressure', return_value=hg.WARNING), \
                 mock.patch.object(hg, 'memory_level', return_value=40):

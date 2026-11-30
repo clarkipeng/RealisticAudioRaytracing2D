@@ -289,9 +289,14 @@ GATE, GATED_ENV = Path.home() / '.agentworld/bin/gpu', 'HEAVY_GPU_GATED'
 
 def gpu_gate():
     """On the PC, rerun this command under the lab's GPU gate (~/.agentworld/bin/gpu): alone for a timing run
-    (HEAVY_QUIET), else beside other jobs at a Unity editor's size. Call it first in a tool's main."""
+    (HEAVY_QUIET), else beside other jobs at a Unity editor's size. Call it first in a tool's main.
+    The Unity lock is taken first (the lab's order: Unity, then GPU), so a job never holds a card slot while it
+    waits for Unity; the gate process keeps the lock for the whole job and the tool inside sees it held."""
     if not WSL or os.environ.get(GATED_ENV) or os.environ.get('AGENTWORLD_GPU_JOB') or not GATE.exists() or {'-h', '--help'} & set(sys.argv):
         return
+    lock = HeavyLock().__enter__()
+    if lock.file is not None:
+        os.set_inheritable(lock.file.fileno(), True)
     os.environ[GATED_ENV] = '1'
     size = ['--alone'] if os.environ.get(QUIET_ENV) else ['--vram', '2G', '--ram', '4G']
     os.execv(str(GATE), [str(GATE), *size, sys.executable, *sys.argv])
