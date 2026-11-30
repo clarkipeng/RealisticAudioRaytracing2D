@@ -112,8 +112,7 @@ public partial class TakeChecks
                 if (to / 300 % group != 0) continue;
                 live.Pump(true);
                 if (to == 3000) live.PathDenoising = false;
-                int frames = (int)Math.Min(live.Cursor + lead - consumed, 1024);
-                if (frames > 0) { var block = new float[2 * frames]; queue.Consume(block, 2); Array.Copy(block, 0, output, 2 * (int)consumed % output.Length, Math.Min(block.Length, output.Length - 2 * (int)consumed % output.Length)); consumed += frames; }
+                for (int frames; (frames = (int)Math.Min(live.Cursor + lead - consumed, 1024)) > 0;) { var block = new float[2 * frames]; queue.Consume(block, 2); Array.Copy(block, 0, output, 2 * (int)consumed % output.Length, Math.Min(block.Length, output.Length - 2 * (int)consumed % output.Length)); consumed += frames; }
             }
             TestContext.WriteLine($"live path on GPU audio{(warm ? " after a kernel warm-up" : "")}, {depth} batches in flight, observations in groups of {group}: cursor {live.Cursor}, {live.GpuDiagnostics.readbacks} readbacks, at most {deepest} in flight");
             Assert.That(live.Cursor, Is.GreaterThanOrEqualTo(5000), "the renderer keeps up with the observations");
