@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which sounds more real</title>
+<style>
+:root { --bg:#fafaf7; --fg:#1d1d1b; --muted:#5b5b55; --card:#fff; --line:#d9d8d0; --accent:#1f5fbf; --accent-fg:#fff; --ok:#1d6b3a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#16171a; --fg:#ececea; --muted:#a3a39d; --card:#1f2024; --line:#383a40; --accent:#7ab0ff; --accent-fg:#101114; --ok:#6fd08f; } }
+:root[data-theme="dark"] { --bg:#16171a; --fg:#ececea; --muted:#a3a39d; --card:#1f2024; --line:#383a40; --accent:#7ab0ff; --accent-fg:#101114; --ok:#6fd08f; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, sans-serif; }
+main { max-width:44rem; margin:0 auto; padding:1.5rem 16px 3rem; }
+h1 { font-size:1.5rem; margin:0 0 .25rem; }
+p { margin:.4rem 0; }
+.muted { color:var(--muted); font-size:.9rem; }
+section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:1rem; margin:1rem 0; }
+h2 { font-size:1.15rem; margin:0 0 .6rem; }
+.clips { display:grid; grid-template-columns:1fr 1fr; gap:.75rem; }
+.clip { border:1px solid var(--line); border-radius:8px; padding:.6rem; }
+.clip b { display:block; margin-bottom:.3rem; }
+audio { width:100%; }
+fieldset { border:0; padding:0; margin:.8rem 0 0; }
+legend { font-weight:600; padding:0; margin-bottom:.3rem; }
+.choices { display:flex; flex-wrap:wrap; gap:.5rem; }
+.choices label { border:1px solid var(--line); border-radius:8px; padding:.45rem .9rem; cursor:pointer; min-width:2.75rem; text-align:center; }
+.choices label:has(input:checked) { background:var(--accent); color:var(--accent-fg); border-color:var(--accent); }
+.choices label:has(input:focus-visible) { outline:3px solid var(--fg); outline-offset:2px; }
+.choices input { position:absolute; opacity:0; pointer-events:none; }
+button { font:inherit; border:1px solid var(--accent); background:var(--accent); color:var(--accent-fg); border-radius:8px; padding:.5rem 1.1rem; cursor:pointer; margin-top:.9rem; }
+button.plain { background:transparent; color:var(--accent); }
+button:disabled { opacity:.45; cursor:default; }
+details { margin-top:.9rem; border-top:1px solid var(--line); padding-top:.6rem; }
+summary { cursor:pointer; font-weight:600; }
+.done { color:var(--ok); font-weight:600; margin-top:.8rem; }
+table { border-collapse:collapse; width:100%; font-size:.9rem; margin-top:.5rem; }
+th, td { text-align:left; padding:.3rem .5rem; border-bottom:1px solid var(--line); }
+footer { margin-top:2rem; }
+[hidden] { display:none !important; }
+@media (max-width:30rem) { .clips { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Which sounds more real?</h1>
+<p>Each row has one dry recording played in two cathedral-sized rooms. Listen to A and B as often as you like, pick the one that sounds more like a real recording of a real space, and say how sure you are (1 guess, 5 certain). Headphones are best. Both clips are set to the same loudness.</p>
+<div id="items"></div>
+<section id="summary" hidden>
+  <h2>Results</h2>
+  <p id="score"></p>
+  <table><thead><tr><th>Recording</th><th>A was</th><th>You picked</th><th>Confidence</th></tr></thead><tbody id="rows"></tbody></table>
+  <button class="plain" id="copy" type="button">Copy picks as JSON</button>
+  <button class="plain" id="download" type="button">Download picks</button>
+  <button class="plain" id="reset" type="button">Start over (new random order)</button>
+</section>
+<footer class="muted">
+  <p>Impulse response of York Minster (stereo ORTF, source under the tower, receiver in the nave centre, 23.69 m) and the dry speech, trumpet and singing recordings: OpenAIR library, Audiolab, University of York, licensed CC BY 4.0 (<a href="https://www.openair.hosted.york.ac.uk/">openair.hosted.york.ac.uk</a>). The other room is the Church of this project, rendered by its path method at the same source distance. Clips here are convolutions of those recordings, level-matched and resampled to 48 kHz.</p>
+</footer>
+</main>
+<script>
+const ITEMS = /*ITEMS*/[];
+const KEY = 'york-ab-picks-v1';
+const store = { get() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } },
+                set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} } };
+// Which clip is A is random once per load (and kept for a pick already made: a pick records its own order).
+function coin() { const b = new Uint8Array(1); crypto.getRandomValues(b); return b[0] & 1; }
+const state = { order: {}, picks: {} };
+const saved = store.get();
+if (saved && saved.picks) state.picks = saved.picks;
+ITEMS.forEach(it => { state.order[it.id] = state.picks[it.id] ? state.picks[it.id].order : (coin() ? ['york', 'church'] : ['church', 'york']); });
+const NAMES = { york: 'York Minster (measured)', church: 'our Church (rendered)' };
+const root = document.getElementById('items');
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  Object.entries(attrs || {}).forEach(([k, v]) => k in e && k !== 'list' ? e[k] = v : e.setAttribute(k, v));
+  kids.forEach(k => e.append(k));
+  return e;
+}
+function choices(name, values, labels) {
+  const box = el('div', { className: 'choices' });
+  values.forEach((v, i) => {
+    const input = el('input', { type: 'radio', name, value: v });
+    box.append(el('label', {}, input, labels ? labels[i] : v));
+  });
+  return box;
+}
+
+ITEMS.forEach(it => {
+  const order = state.order[it.id];
+  const sec = el('section', { id: 'item-' + it.id });
+  sec.append(el('h2', {}, it.label));
+  const clips = el('div', { className: 'clips' });
+  ['A', 'B'].forEach((letter, i) => {
+    const audio = el('audio', { controls: true, preload: 'auto', src: it[order[i]] });
+    clips.append(el('div', { className: 'clip' }, el('b', {}, 'Clip ' + letter), audio));
+  });
+  sec.append(clips);
+  const pick = el('fieldset', {}, el('legend', {}, 'Which sounds more real?'), choices('pick-' + it.id, ['A', 'B']));
+  const sure = el('fieldset', {}, el('legend', {}, 'How sure are you? (1 guess, 5 certain)'), choices('sure-' + it.id, ['1', '2', '3', '4', '5']));
+  const save = el('button', { type: 'button', disabled: true }, 'Record my pick');
+  const note = el('details', { hidden: true },
+    el('summary', {}, 'Known differences between the two rooms'),
+    el('p', {}, 'Microphones: York was measured with a stereo ORTF pair of cardioid microphones; ours is a binaural render with ear filters, so the stereo image and the spectrum differ even for identical rooms.'),
+    el('p', {}, 'Size: York Minster is about 140,000 m³; our Church is about 31,000 m³, so York decays more slowly and its reflections arrive later.'));
+  const done = el('p', { className: 'done', hidden: true });
+  sec.append(pick, sure, save, done, note);
+  root.append(sec);
+
+  const read = n => (sec.querySelector(`input[name="${n}-${it.id}"]:checked`) || {}).value;
+  const ready = () => save.disabled = !(read('pick') && read('sure')) || !!state.picks[it.id];
+  sec.addEventListener('change', ready);
+  sec.addEventListener('play', e => root.querySelectorAll('audio').forEach(a => { if (a !== e.target) a.pause(); }), true);
+
+  function lock(p) {
+    sec.querySelectorAll('input').forEach(i => i.disabled = true);
+    sec.querySelector(`input[name="pick-${it.id}"][value="${p.pick}"]`).checked = true;
+    sec.querySelector(`input[name="sure-${it.id}"][value="${p.confidence}"]`).checked = true;
+    save.hidden = true; note.hidden = false; done.hidden = false;
+    done.textContent = 'Recorded: ' + p.pick + ', confidence ' + p.confidence + '.';
+    summary();
+  }
+  save.addEventListener('click', () => {
+    const pickLetter = read('pick');
+    state.picks[it.id] = { signal: it.id, order, pick: pickLetter, picked: order[pickLetter === 'A' ? 0 : 1],
+                           confidence: +read('sure'), time: new Date().toISOString() };
+    store.set({ picks: state.picks });
+    lock(state.picks[it.id]);
+  });
+  if (state.picks[it.id]) lock({ pick: state.picks[it.id].pick, confidence: state.picks[it.id].confidence });
+});
+
+// The answers show only when every pick is in, so an early reveal cannot steer the later ones.
+function summary() {
+  const done = ITEMS.filter(it => state.picks[it.id]);
+  const box = document.getElementById('summary');
+  box.hidden = done.length < ITEMS.length;
+  if (box.hidden) return;
+  const rows = document.getElementById('rows'); rows.textContent = '';
+  ITEMS.forEach(it => {
+    const p = state.picks[it.id];
+    rows.append(el('tr', {}, el('td', {}, it.label), el('td', {}, NAMES[p.order[0]]), el('td', {}, NAMES[p.picked]), el('td', {}, String(p.confidence))));
+  });
+  const york = ITEMS.filter(it => state.picks[it.id].picked === 'york').length;
+  document.getElementById('score').textContent = `You picked the measured York Minster as more real in ${york} of ${ITEMS.length} recordings.`;
+}
+const json = () => JSON.stringify(Object.values(state.picks), null, 1);
+document.getElementById('copy').addEventListener('click', e => { navigator.clipboard.writeText(json()).then(() => e.target.textContent = 'Copied', () => e.target.textContent = 'Copy failed: use Download'); });
+document.getElementById('download').addEventListener('click', () => {
+  const a = el('a', { href: URL.createObjectURL(new Blob([json()], { type: 'application/json' })), download: 'york-ab-picks.json' });
+  a.click(); URL.revokeObjectURL(a.href);
+});
+document.getElementById('reset').addEventListener('click', () => { store.set({ picks: {} }); location.reload(); });
+</script>
+</body>
+</html>
