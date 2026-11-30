@@ -2,8 +2,8 @@
 
     export UV_LINK_MODE=hardlink
     G=~/.agentworld/bin/gpu; S=docs/benchmarks/york-ab-2026-11-30/york_ab.py
-    $G --vram 1G --ram 3G nice -n 10 uv run --no-project --with numpy python -I $S takes    # Unity: the static take
-    $G --vram 1G --ram 3G nice -n 10 uv run --no-project --with numpy python -I $S render   # Unity: our impulse response
+    $G nice -n 10 uv run --no-project --with numpy python -I $S takes    # Unity: the static take
+    $G nice -n 10 uv run --no-project --with numpy python -I $S render   # Unity: our impulse response
     uv run --no-project --with numpy --with scipy --with pyloudnorm python -I $S page OUT_DIR  # clips, checks, index.html
 
 York Minster (stereo ORTF, source under the tower, receiver in the nave centre, 23.69 m, 140,000 m^3) is the
@@ -121,7 +121,9 @@ def clip(dry, ir, meter):
     """dry * ir, cut to the dry length plus TAIL, faded out, and set to TARGET_LUFS."""
     import numpy as np
     from scipy.signal import fftconvolve
-    y = np.stack([fftconvolve(dry[:, 0], ir[:, c]) for c in range(ir.shape[1])], axis=1)[:len(dry) + int(TAIL * RATE)]
+    wet = np.stack([fftconvolve(dry[:, 0], ir[:, c]) for c in range(ir.shape[1])], axis=1)[:len(dry) + int(TAIL * RATE)]
+    y = np.zeros((len(dry) + int(TAIL * RATE), wet.shape[1]))   # both rooms' clips exactly this long: a shorter IR must not show in the player
+    y[:len(wet)] = wet
     y[-RATE // 2:] *= np.linspace(1, 0, RATE // 2)[:, None]
     for _ in range(4):   # the absolute gate (-70 LUFS) moves with the gain, so converge
         y = y * 10 ** ((TARGET_LUFS - meter.integrated_loudness(y)) / 20)
