@@ -3,7 +3,7 @@ using System.Globalization;
 using UnityEngine;
 
 // Unity -batchmode -executeMethod StaticImpulseTake.Derive
-//   -impulseTake <take> -impulseOutput <new take>[;...] -impulseSample <take sample> -impulseListener x,y,z[;...] -impulseSeconds <s>
+//   -impulseTake <take> -impulseOutput <new take>[;...] -impulseSample <take sample> -impulseListener x,y,z[;...] -impulseSeconds <s> [-impulseDelay <s>]
 // (';'-separated outputs and listener points derive one take each)
 // A static copy of a take for measuring rendered impulse responses
 // (docs/benchmarks/energy-audio-2026-11-09/realism.py): every pose frozen at one
@@ -23,11 +23,14 @@ public static class StaticImpulseTake
         if (outputs.Length != points.Length) throw new ArgumentException("One listener point per output.");
         long at = long.Parse(Arg("-impulseSample"), CultureInfo.InvariantCulture);
         double seconds = double.Parse(Arg("-impulseSeconds"), CultureInfo.InvariantCulture);
+        var args = Environment.GetCommandLineArgs();
+        int d = Array.IndexOf(args, "-impulseDelay");
+        double delay = d >= 0 && d + 1 < args.Length ? double.Parse(args[d + 1], CultureInfo.InvariantCulture) : 0;
         for (int n = 0; n < outputs.Length; n++)
-            Write(input, outputs[n], at, Array.ConvertAll(points[n].Split(','), v => float.Parse(v, CultureInfo.InvariantCulture)), seconds);
+            Write(input, outputs[n], at, Array.ConvertAll(points[n].Split(','), v => float.Parse(v, CultureInfo.InvariantCulture)), seconds, delay);
     }
 
-    static void Write(string input, string output, long at, float[] p, double seconds)
+    static void Write(string input, string output, long at, float[] p, double seconds, double delay)
     {
         using var take = AcousticTake.Open(input);
         var meta = take.Metadata;
@@ -40,15 +43,15 @@ public static class StaticImpulseTake
         var listener = scene.listeners[0];
         state[listener].position = new Vector3(p[0], p[1], p[2]);
         for (int i = 0; i < state.Length; i++) state[i].velocity = state[i].angularVelocity = state[i].acceleration = state[i].angularAcceleration = Vector3.zero;
-        long length = (long)Math.Ceiling(seconds * meta.sampleRate);
+        long start = (long)Math.Ceiling(delay * meta.sampleRate), length = start + (long)Math.Ceiling(seconds * meta.sampleRate);
         using (var writer = new AcousticTake.Writer(output, meta.sampleRate, scene, take.Geometry, pcm))
         {
             writer.Append(0, state);
-            writer.Append(new AcousticTake.VoiceEvent {sample = 0, sourceIndex = 0, action = AcousticTake.VoiceAction.Play, clipOffset = 0, loop = false, gain = 1});
+            writer.Append(new AcousticTake.VoiceEvent {sample = start, sourceIndex = 0, action = AcousticTake.VoiceAction.Play, clipOffset = 0, loop = false, gain = 1});
             writer.Append(length, state);
             writer.Complete();
         }
-        Debug.Log($"STATIC_IMPULSE_TAKE {output} sample={at} listener={state[listener].position} seconds={seconds}");
+        Debug.Log($"STATIC_IMPULSE_TAKE {output} sample={at} listener={state[listener].position} seconds={seconds} delay={delay}");
     }
 
     static string Arg(string name)
