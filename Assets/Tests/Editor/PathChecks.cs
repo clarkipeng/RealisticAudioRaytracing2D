@@ -101,7 +101,7 @@ public partial class TakeChecks
             TestContext.WriteLine(line.ToString()); Debug.Log("Boundary " + line);
         }
     }
-    // Opt-in (ACOUSTIC_BEAM_UTD=1): arcs of listeners around a rigid half-plane's or wedge's edge, the ray method's band
+    // Opt-in (ACOUSTIC_BEAM_UTD=1, or "beams" for the beam kernel without edge terms): arcs of listeners around a rigid half-plane's or wedge's edge, the ray method's band
     // energies (direct sound included, units of direct-sound energy) against docs/benchmarks/beam-utd-2026-11-24/wave_cases.py.
     // The frame is KnifeEdgeFixture's: the face is x = 0, y < 0, lit on its x < 0 side, the edge is the z axis,
     // and an angle phi runs from the lit face around the edge. Prints "arc kind source phi E125 E250 E500 E1000".
@@ -109,6 +109,7 @@ public partial class TakeChecks
     public void MeasureBeamUtdArc()
     {
         if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ACOUSTIC_BEAM_UTD"))) Assert.Ignore("Set ACOUSTIC_BEAM_UTD.");
+        bool beamOnly = Environment.GetEnvironmentVariable("ACOUSTIC_BEAM_UTD") == "beams"; // no edge terms: the beams alone
         static Vector3 Around(double phi, double radius) { double p = phi * Math.PI / 180; return new Vector3((float)(-radius * Math.Sin(p)), (float)(-radius * Math.Cos(p)), 0); }
         var sources = new[] {("A", Around(26.565, Math.Sqrt(5))), ("B", Around(60, 2))};
         foreach (var kind in new[] {"halfplane", "wedge"})
@@ -128,7 +129,7 @@ public partial class TakeChecks
                 for (int phi = 5; phi <= 250; phi += 5)
                 {
                     state[0].position = source; state[1].position = Around(phi, 2);
-                    var settings = ControlSettings(TakeRender.Method.Path, 1 << 20, .3f); settings.diffractionFactor = 1;
+                    var settings = ControlSettings(TakeRender.Method.Path, 1 << 20, .3f); settings.diffractionFactor = beamOnly ? 0 : 1;
                     using var solver = new TransportSolver(scene, geometry, settings, RequireGpu(), sampleRate: 8000);
                     solver.Solve(state, new TakeRender.DirectPath[1]); AssertNoOverflow(solver);
                     var line = new System.Text.StringBuilder(FormattableString.Invariant($"arc {kind} {name} {phi}"));
