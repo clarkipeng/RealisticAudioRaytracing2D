@@ -116,7 +116,7 @@ ITEMS.forEach(it => {
     sec.querySelectorAll('input').forEach(i => i.disabled = true);
     sec.querySelector(`input[name="pick-${it.id}"][value="${p.pick}"]`).checked = true;
     sec.querySelector(`input[name="sure-${it.id}"][value="${p.confidence}"]`).checked = true;
-    save.hidden = true; note.hidden = false; done.hidden = false;
+    save.hidden = true; done.hidden = false;
     done.textContent = 'Recorded: ' + p.pick + ', confidence ' + p.confidence + '.';
     summary();
   }
@@ -130,12 +130,13 @@ ITEMS.forEach(it => {
   if (state.picks[it.id]) lock({ pick: state.picks[it.id].pick, confidence: state.picks[it.id].confidence });
 });
 
-// The answers show only when every pick is in, so an early reveal cannot steer the later ones.
+// The answers and the room notes show only when every pick is in, so an early reveal cannot steer the later ones.
 function summary() {
   const done = ITEMS.filter(it => state.picks[it.id]);
   const box = document.getElementById('summary');
   box.hidden = done.length < ITEMS.length;
   if (box.hidden) return;
+  document.querySelectorAll("details").forEach(d => d.hidden = false);   // the room notes would also give the answer away
   const rows = document.getElementById('rows'); rows.textContent = '';
   ITEMS.forEach(it => {
     const p = state.picks[it.id];
