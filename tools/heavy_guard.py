@@ -296,11 +296,12 @@ def gated():
 
 def gpu_gate():
     """On the PC, rerun this command under the lab's GPU gate: alone for a timing run (HEAVY_QUIET), else beside
-    other jobs at a Unity editor's size. Call it first in a tool's main. The gate is the PC's one scheduler,
+    other jobs at the size the gate measured for it (no picked size: a guess books memory the job never touches).
+    Call it first in a tool's main. The gate is the PC's one scheduler,
     so nothing here waits on other Unitys, GPU load or a lock (see HeavyLock)."""
     if not WSL or gated() or not GATE.exists() or {'-h', '--help'} & set(sys.argv):
         return
-    size = ['--alone'] if os.environ.get(QUIET_ENV) else ['--vram', '2G', '--ram', '4G']
+    size = ['--alone'] if os.environ.get(QUIET_ENV) else []
     os.environ[GATED_ENV] = '1'
     os.execv(str(GATE), [str(GATE), *size, sys.executable, *sys.argv])
 
