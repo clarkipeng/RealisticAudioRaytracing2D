@@ -91,19 +91,22 @@ class HeavyGuardTests(unittest.TestCase):
                     hg.HeavyLock(log=lambda m: None).__enter__()
 
     def test_gpu_gate_hands_the_job_to_the_gate_once(self):
-        # Like the real gate: run the job with the gate's own marker. The job must run, not enter the gate again.
+        # Like the real gate: take its flags, run the job with the gate's own marker. The job must run, not enter the
+        # gate again, and only a timing run passes a flag (--alone): other jobs run at the size the gate measured.
         gate = Path(self._tmp.name) / 'gate'
-        gate.write_text('#!/bin/sh\necho "gate $1" >> "$OUT"; [ "$(wc -l < "$OUT")" -lt 3 ] || exit 9\n'
-                        'shift; AGENTWORLD_GATE_JOB=1 exec "$@"\n')
+        gate.write_text('#!/bin/sh\nf=; while [ "${1#--}" != "$1" ]; do f="$f $1"; shift; done\n'
+                        'echo "gate$f" >> "$OUT"; [ "$(wc -l < "$OUT")" -lt 5 ] || exit 9\n'
+                        'AGENTWORLD_GATE_JOB=1 exec "$@"\n')
         gate.chmod(0o755)
         out = Path(self._tmp.name) / 'out'
         code = (f'import sys; sys.path.insert(0, {str(Path(hg.__file__).parent)!r}); import heavy_guard as hg; from pathlib import Path; '
                 f'hg.WSL, hg.GATE = True, Path({str(gate)!r}); hg.gpu_gate(); open({str(out)!r}, "a").write("job\\n")')
-        env = {k: v for k, v in os.environ.items() if k not in (hg.GATED_ENV, 'AGENTWORLD_GATE_JOB', 'AGENTWORLD_GPU_JOB', hg.HELD_ENV)}
+        env = {k: v for k, v in os.environ.items() if k not in (hg.GATED_ENV, 'AGENTWORLD_GATE_JOB', 'AGENTWORLD_GPU_JOB', hg.HELD_ENV, hg.QUIET_ENV)}
         job = Path(self._tmp.name) / 'job.py'   # a file, since the gate reruns sys.argv
         job.write_text(code)
         subprocess.run([sys.executable, str(job)], env={**env, hg.QUIET_ENV: '1', 'OUT': str(out)}, capture_output=True, text=True, timeout=30)
-        self.assertEqual(out.read_text().split('\n')[:-1], ['gate --alone', 'job'])
+        subprocess.run([sys.executable, str(job)], env={**env, 'OUT': str(out)}, capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.read_text().split('\n')[:-1], ['gate --alone', 'job', 'gate', 'job'])
 
     def test_start_allows_warning_pressure_but_not_critical_or_low_memory(self):
         with mock.patch.object(hg, 'memory_pressure', return_value=hg.WARNING), \
