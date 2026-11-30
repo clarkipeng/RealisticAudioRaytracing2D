@@ -63,8 +63,8 @@ class HeavyGuardTests(unittest.TestCase):
         probe = ('import fcntl, sys; f = open(sys.argv[1], "a+")\n'
                  'try:\n    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB); print("free")\n'
                  'except BlockingIOError:\n    print("held")')
-        with mock.patch.object(hg, 'memory_level', return_value=100), \
-                mock.patch.object(hg, 'memory_pressure', return_value=hg.NORMAL):
+        with mock.patch.object(hg, 'memory_level', return_value=100), mock.patch.object(hg, 'WSL', False), \
+                mock.patch.object(hg, 'memory_pressure', return_value=hg.NORMAL):   # the Mac's lock
             with hg.HeavyLock(log=lambda m: None):
                 out = subprocess.run([sys.executable, '-c', probe, str(hg.LOCK_PATH)],
                                      capture_output=True, text=True).stdout.strip()
@@ -75,17 +75,30 @@ class HeavyGuardTests(unittest.TestCase):
         self.assertEqual(out, 'free')
 
 
-    def test_gpu_gate_takes_the_unity_lock_first_and_holds_it_through_the_gate(self):
-        # The gate process must hold the lock (lab order: Unity, then GPU), so no job sits in a card slot waiting for Unity.
+    def test_on_the_pc_the_gate_is_the_only_scheduler(self):
+        # Under the gate nothing waits: not on a lock, memory, another Unity or GPU load; outside it, heavy work refuses.
+        busy = mock.patch.object(hg, 'memory_level', side_effect=AssertionError('waited on memory'))
+        with mock.patch.object(hg, 'WSL', True), busy, mock.patch.object(hg, 'windows', side_effect=AssertionError('waited on Unity')), \
+                mock.patch.object(hg.subprocess, 'run', side_effect=AssertionError('waited on GPU load')), \
+                mock.patch.object(hg.fcntl, 'flock', side_effect=AssertionError('took a lock')):
+            with mock.patch.dict(os.environ, {hg.GATE_ENV: '1'}):
+                with hg.HeavyLock(log=lambda m: None):
+                    pass
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop(hg.GATE_ENV, None)
+                with self.assertRaises(SystemExit):
+                    hg.HeavyLock(log=lambda m: None).__enter__()
+
+    def test_gpu_gate_hands_the_job_straight_to_the_gate(self):
         gate = Path(self._tmp.name) / 'gate'
-        gate.write_text('#!/bin/sh\nflock -n "$LOCK" true && echo free || echo held\necho "held-env=$HEAVY_JOB_LOCK_HELD"\n')
+        gate.write_text('#!/bin/sh\necho "$1"\n')
         gate.chmod(0o755)
         code = (f'import sys; sys.path.insert(0, {str(Path(hg.__file__).parent)!r}); import heavy_guard as hg; from pathlib import Path; '
-                f'hg.WSL, hg.GATE, hg.LOCK_PATH, hg.start_problem = True, Path({str(gate)!r}), Path({str(hg.LOCK_PATH)!r}), lambda: None; '
-                'hg.gpu_gate()')
-        env = {k: v for k, v in os.environ.items() if k not in (hg.GATED_ENV, 'AGENTWORLD_GPU_JOB', hg.HELD_ENV)}
-        out = subprocess.run([sys.executable, '-c', code], env={**env, 'LOCK': str(hg.LOCK_PATH)}, capture_output=True, text=True, timeout=30)
-        self.assertEqual(out.stdout.split(), ['held', 'held-env=1'], out.stderr)
+                f'hg.WSL, hg.GATE = True, Path({str(gate)!r}); '
+                'hg.HeavyLock = None; hg.gpu_gate()')
+        env = {k: v for k, v in os.environ.items() if k not in (hg.GATE_ENV, hg.HELD_ENV)}
+        out = subprocess.run([sys.executable, '-c', code], env={**env, hg.QUIET_ENV: '1'}, capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.stdout.split(), ['--alone'], out.stderr)
 
     def test_start_allows_warning_pressure_but_not_critical_or_low_memory(self):
         with mock.patch.object(hg, 'memory_pressure', return_value=hg.WARNING), \
@@ -118,7 +131,7 @@ class HeavyGuardTests(unittest.TestCase):
         self.assertEqual(calls, ['pause', 'resume'])
 
     def test_cli_runs_a_command_and_stops_one_that_exceeds_its_limit(self):
-        with mock.patch.object(hg, 'memory_level', return_value=100), \
+        with mock.patch.object(hg, 'memory_level', return_value=100), mock.patch.dict(os.environ, {hg.GATE_ENV: '1'}), \
                 mock.patch.object(hg, 'memory_pressure', return_value=hg.NORMAL), \
                 mock.patch.object(hg, 'swap_used', return_value=0):
             self.assertEqual(hg.run([sys.executable, '-c', 'pass'], log=lambda m: None), 0)
