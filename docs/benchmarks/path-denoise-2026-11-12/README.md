@@ -2806,3 +2806,44 @@ The build was not rebuilt, so this run checks the shipped showcase, not the code
 - The station's late convolution (0.56 ms): the old bank's sum, inverse and slide could run in the same dispatches as the current bank's (exact, about three dispatches fewer per update), and the two banks' sums could share their input loads.
 - The audio's old-filter sums and inverse FFTs could likewise join the current filter's in one dispatch per batch (exact, but the head blends would need a slot per filter).
 - Edge slicing across several pairs (part 56) would cut the station's edge stage, about 0.14 ms per pair net of the fence, but changes its outputs, so it is not an exact change.
+
+## 60. Several GPU audio batches in flight: exact, not better, not kept
+
+The live renderer waits for each batch's readback before dispatching the next, so a frame can carry two updates and the station underran near the train (part 45).
+The idea: dispatch up to N batches before reading back the oldest, so the GPU runs them back to back while the CPU polls.
+
+**Built.**
+`settings.batchesInFlight` (default 1, the old behaviour; player argument `-pathBatchesInFlight N`): a queue of PCM readbacks in `GpuAudio`, a source ring and pose slots sized for N, and a queue of dispatched batches in `TakeRender.Live` and `TransportSolver`.
+The code is on the branch `experiment/batches-in-flight` (commit 9b6f182) and is not in `main`.
+
+**Exact.**
+`LivePathRendersOnTheGpuWithTheDenoiser`, with observations arriving five at a time so that the GPU holds several batches (asserted), gave the same 16,384 output floats at depth 3 as at depth 1 (PC: 1 of 1 passed).
+
+**Not better.**
+Train station at 8,000 rays per source (`-pathPopulation 8000`), the shipped build rebuilt from the branch, `tools/path_live_church.py smoke --scenes TrainStation`, 40 s per run, 1,890–1,891 audio callbacks per run; PC, through the gate with `--alone` after the gate fixes (aa9060f).
+"Gate waits" counts the gate's waiting messages before the run started.
+Underruns are in samples; a run counts as underrun when it has any.
+
+| Depth | Runs | Runs with underruns | Underruns per run (a, b, c, ...) | Total |
+|---|---|---|---|---|
+| 1 (main) | 8 | 3 | 0, 1,088, 64,197, 0, 0, 0, 1, 0 | 65,286 |
+| 2 | 3 | 1 (and 1 abandoned) | 0, 3,072, abandoned | 3,072 |
+| 3 | 8 | 4 | 0, 1,024, 0, 0, 0, 3,072, 2,048, 100,930 | 107,074 |
+
+Gate waits per run: depth 1 (a to h) 2, 0, 0, 7, 1, 7, 3, 3; depth 2 (a to c) 0, 0, 0; depth 3 (a to h) 0, 0, 0, 3, 2, 10, 0, 2.
+Maximum frame time, ms: depth 1 30–135 (the 64,197 run 134.7); depth 3 40–448 (the 100,930 run 447.8).
+Depth 3 is not better than depth 1: 4 of 8 runs underran against 3 of 8, and more samples in total; one burst dominates each total, so the totals say little, and the run counts are too small to separate the two.
+The depth-2 runs were stopped after three, since no result of them could make the change worth keeping (one more was started and stopped before it reported).
+
+At the showcase's default of 3,997 rays per source (two runs per depth, `HEAVY_QUIET=1`; runs 1b and 2b queued in the gate before starting): depth 1 underran in 1 of 2 runs (9,984 samples), depths 2 and 3 in 0 of 2.
+This load is below the 8,000 where part 45 saw the underruns, so it shows nothing.
+
+**The queue-full stop is not caused by depth.**
+One depth-2 run stopped with "Live observation queue is full" (rendered 833,536 of 975,360 observed samples, 1 batch in flight): the renderer had fallen about 3 s behind.
+Depth 1 hit the same error on this PC on 2026-11-24 (two runs, stuck near the start with the GPU work pending), and part 46 records it on the Mac at 8,000 rays per source.
+
+**The open lead.**
+The runs with a large burst of underrun samples are the runs with many main-thread stalls.
+Every run shows one `Update.ScriptRunBehaviourUpdate` stall of about 0.9–1.1 s near its end; the bursts at 64,197 (depth 1), 100,930 (depth 3) and the abandoned depth-2 run have 15, 17 and 11 stalls in `pipeline.csv.stalls`, the other runs 1–4, and the abandoned run's stalls of 293, 257, 1,620 and 467 ms in `ScriptRunBehaviourUpdate` came at 21.9–24.6 s, just before the queue filled.
+So the underruns follow stalls of the main thread, not the depth of the readback; what stalls it (the player's own work, or other users of the machine) is not known.
+Next: record the main thread's work at each stall, and rerun depth 1 alone to see whether the stalls and the bursts go together.
