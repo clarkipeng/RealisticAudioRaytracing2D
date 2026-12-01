@@ -1,0 +1,45 @@
+== c100
+PATH_BUDGET c100: tracer 12.47 [11.55-12.94] ms, audio 3.62 [2.86-31.63] ms, CPU calls 0.72 [0.52-0.95] ms; 120 updates, population 100000 [100000-100000], in flight 82715, trace-tree rebuilds 1, overflowed 0, load ? -> ?
+-- card samples (every 10 s, then one at the end):
+09:30:13
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
+09:30:26
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
+09:30:38
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
+  win 37400 C+G ...r\6000.4.1f1\Editor\Unity.exe N/A |
+09:30:50
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
+  win 37400 C+G ...r\6000.4.1f1\Editor\Unity.exe N/A |
+09:30:58
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
+== c23k
+PATH_BUDGET c23k: tracer 4.24 [3.90-4.68] ms, audio 2.42 [2.08-3.04] ms, CPU calls 0.33 [0.28-0.55] ms; 120 updates, population 23000 [23000-23000], in flight 18989, trace-tree rebuilds 1, overflowed 0, load ? -> ?
+-- card samples (every 10 s, then one at the end):
+09:32:34
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
+09:32:46
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
+09:32:58
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
+  win 28552 C+G ...r\6000.4.1f1\Editor\Unity.exe N/A |
+09:33:10
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
+  win 28552 C+G ...r\6000.4.1f1\Editor\Unity.exe N/A |
+09:33:14
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
+== auto6
+PATH_BUDGET auto6: tracer 3.17 [2.70-3.90] ms, audio 2.51 [2.09-3.20] ms, CPU calls 0.45 [0.31-0.74] ms; 320 updates, population 11816 [5574-16200], in flight 12172, trace-tree rebuilds 1, overflowed 0, load ? -> ?
+-- card samples (every 10 s, then one at the end):
+09:36:42
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
+09:36:54
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
+09:37:05
+  win 7856 C+G ...r\6000.4.1f1\Editor\Unity.exe N/A |
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
+09:37:17
+  win 7856 C+G ...r\6000.4.1f1\Editor\Unity.exe N/A |
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
+09:37:23
+  win 15048 C+G ...m Files (x86)\Steam\steam.exe
