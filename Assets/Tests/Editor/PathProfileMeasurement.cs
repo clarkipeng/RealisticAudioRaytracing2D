@@ -14,11 +14,10 @@ using UnityEngine;
 //                                             (1,024 samples at 44.1 kHz), the time of one update after a horizon of
 //                                             them; also the rays in flight and the ray state's memory
 //   ACOUSTIC_PATH_PROFILE_BEAMS_ONLY=1        the beams-only mode (settings.pathBeamsOnly)
-//   ACOUSTIC_PATH_PROFILE_WALK_DIFFRACTION=1  diffraction as a walk event (settings.pathWalkDiffraction)
 //   ACOUSTIC_PATH_PROFILE_POPULATION=1          with persistent rays: the RAYS list is the rays in flight N (settings.pathPopulation)
 // For each scene, variants (ACOUSTIC_PATH_PROFILE_FLAGS, ProfileFlags) with a fence after every phase:
 // edge distribution and clearance, walk, readback. The "connect" field is zero since the beams replaced
-// the chain connections. "edgeConnections" is counter 10 (walk diffraction: the deposits offered). "candidates" is the most loop iterations of one thread in one dispatch (the walk's
+// the chain connections. "edgeConnections" is counter 10. "candidates" is the most loop iterations of one thread in one dispatch (the walk's
 // serial chain; persistent: the largest over the warm-up's updates), "chains" all iterations (persistent: of
 // the whole warm-up), per pose.
 public partial class TakeChecks
@@ -40,7 +39,6 @@ public partial class TakeChecks
         void Persist(TakeRender.Settings settings, int rate)
         {
             settings.pathBeamsOnly = Environment.GetEnvironmentVariable("ACOUSTIC_PATH_PROFILE_BEAMS_ONLY") == "1";
-            settings.pathWalkDiffraction = Environment.GetEnvironmentVariable("ACOUSTIC_PATH_PROFILE_WALK_DIFFRACTION") == "1";
             if (!persistent) return;
             settings.pathPersistent = true;
             if (Environment.GetEnvironmentVariable("ACOUSTIC_PATH_PROFILE_POPULATION") == "1") settings.pathPopulation = rays;

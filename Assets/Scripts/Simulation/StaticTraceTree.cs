@@ -10,7 +10,7 @@ using UnityEngine;
 // Exact: the triangles are still tested by their objects' poses in world space and ties go to the lower index, so the hits
 // do not depend on the tree; the boxes are padded beyond the rounding of the pose. An object that moves (or changes its active
 // or geometry flags) leaves the merged set for good; until the merged tree without it is rebuilt (on a worker thread) the
-// queries descend the instance tree, as before. Media (MediumAt) and walk diffraction keep the instance tree.
+// queries descend the instance tree, as before. Media (MediumAt) keep the instance tree.
 internal sealed class StaticTraceTree
 {
     public const uint MergedInstance = 0xfffffffe; // a top node's count: the merged tree (identity pose), its root in `left`

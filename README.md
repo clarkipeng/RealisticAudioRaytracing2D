@@ -158,11 +158,6 @@ yield return new WaitUntil(() => manager.Mode == RayTraceManager.SessionMode.Idl
 manager.BeginTakeReplay(newTakeDirectory, play: false);
 ```
 
-## 2D rooms
-
-`Assets/Scenes/SmollRoom.unity` and `Big Room.unity` are planar scenes from the removed hybrid renderer.
-The path method is 3D only, so they no longer render raytraced audio, and the 2D ray debugger was removed with the hybrid.
-
 ## Live scheduling and diagnostics
 
 Live rendering waits for the next observed pose before interpolating the interval, then renders only audio whose inputs are known. It does not extrapolate future movement. **Monitor Lead Samples** gives that producer time to run before playback; **Monitor Capacity Samples** bounds the PCM queue. Missed deadlines produce silence at the correct timestamp and late PCM is dropped rather than shifted later. Increase lead only if the extra latency is acceptable; use the counters to identify missed deadlines.
