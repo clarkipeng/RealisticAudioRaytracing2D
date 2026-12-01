@@ -101,6 +101,43 @@ public partial class TakeChecks
             TestContext.WriteLine(line.ToString()); Debug.Log("Boundary " + line);
         }
     }
+    // Opt-in (ACOUSTIC_BEAM_UTD=1, or "beams" for the beam kernel without edge terms): arcs of listeners around a rigid half-plane's or wedge's edge, the ray method's band
+    // energies (direct sound included, units of direct-sound energy) against docs/benchmarks/beam-utd-2026-11-24/wave_cases.py.
+    // The frame is KnifeEdgeFixture's: the face is x = 0, y < 0, lit on its x < 0 side, the edge is the z axis,
+    // and an angle phi runs from the lit face around the edge. Prints "arc kind source phi E125 E250 E500 E1000".
+    [Test, Category("GPU"), Category("Methods"), Category("Slow"), Timeout(3600000)]
+    public void MeasureBeamUtdArc()
+    {
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ACOUSTIC_BEAM_UTD"))) Assert.Ignore("Set ACOUSTIC_BEAM_UTD.");
+        bool beamOnly = Environment.GetEnvironmentVariable("ACOUSTIC_BEAM_UTD") == "beams"; // no edge terms: the beams alone
+        static Vector3 Around(double phi, double radius) { double p = phi * Math.PI / 180; return new Vector3((float)(-radius * Math.Sin(p)), (float)(-radius * Math.Cos(p)), 0); }
+        var sources = new[] {("A", Around(26.565, Math.Sqrt(5))), ("B", Around(60, 2))};
+        foreach (var kind in new[] {"halfplane", "wedge"})
+        {
+            KnifeEdgeFixture(false, out var scene, out var geometry, out var state);
+            if (kind == "wedge")
+            {
+                geometry = TransportBox(scene.dimension, 2, 0, 1);
+                for (int i = 0; i < geometry.Length; i++)
+                {
+                    var p = geometry[i]; Vector3 size = new Vector3(50, 50, 100), offset = new Vector3(50, -50, 0);
+                    p.a = Vector3.Scale(p.a, size) + offset; p.b = Vector3.Scale(p.b, size) + offset; p.c = Vector3.Scale(p.c, size) + offset; geometry[i] = p;
+                }
+                scene.objects[2].primitiveCount = geometry.Length;
+            }
+            foreach (var (name, source) in sources)
+                for (int phi = 5; phi <= 250; phi += 5)
+                {
+                    state[0].position = source; state[1].position = Around(phi, 2);
+                    var settings = ControlSettings(TakeRender.Method.Path, 1 << 20, .3f); settings.diffractionFactor = beamOnly ? 0 : 1;
+                    using var solver = new TransportSolver(scene, geometry, settings, RequireGpu(), sampleRate: 8000);
+                    solver.Solve(state, new TakeRender.DirectPath[1]); AssertNoOverflow(solver);
+                    var line = new System.Text.StringBuilder(FormattableString.Invariant($"arc {kind} {name} {phi}"));
+                    for (int band = 0; band < 4; band++) line.Append(FormattableString.Invariant($" {Window(ControlEnergy(solver, band), 0, int.MaxValue):G6}"));
+                    TestContext.WriteLine(line.ToString());
+                }
+        }
+    }
     // Opt-in (ACOUSTIC_LEAK_SCAN=1): the leak fixture's outside energy (direct removed) for wall transmissions 1e-3, 1e-5, 0.
     [Test, Category("GPU"), Category("Methods"), Category("Slow"), Timeout(1800000)]
     public void MeasureLeakScan()

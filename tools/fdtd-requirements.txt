@@ -1,4 +1,4 @@
-torch==2.15.0
+cupy-cuda13x[ctk]==14.2.0
 numpy==2.5.4
 scipy==1.18.1
 matplotlib==3.11.2

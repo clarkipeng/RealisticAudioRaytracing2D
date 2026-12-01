@@ -5,11 +5,11 @@ import numpy as np
 
 import fdtd_wave as fw
 
-MPS = fw.torch is not None and fw.torch.backends.mps.is_available()
+GPU = fw.cp is not None and fw.cp.cuda.runtime.getDeviceCount() > 0
 
 
 def reference_step(state, solid, faces, cells, lam, L, admit=None):
-    """Plain NumPy transcription of the scheme, for checking the Metal kernels.
+    """Plain NumPy transcription of the scheme, for checking the CUDA kernels.
 
     `solid` holds material ids (0 = air); `admit` maps id -> normalised admittance.
     """
@@ -104,7 +104,7 @@ class Geometry(unittest.TestCase):
         self.assertLess(abs(fw.pulse(t, 150).sum()) * 1e-5, 1e-9)
 
 
-@unittest.skipUnless(MPS, 'needs PyTorch MPS')
+@unittest.skipUnless(GPU, 'needs CuPy and an NVIDIA GPU')
 class Kernels(unittest.TestCase):
     def test_metal_matches_reference(self):
         grid = fw.Grid(.1, (0., 0., 0.), (14, 11, 9), 3)
@@ -113,17 +113,17 @@ class Kernels(unittest.TestCase):
         sim = fw.Simulation(grid, solid)
         rng = np.random.default_rng(0)
         p0 = rng.standard_normal(grid.shape) * (solid == 0)
-        sim.p.copy_(fw.torch.from_numpy(p0.ravel().astype(np.float32)))
+        sim.p[:] = fw.cp.asarray(p0.ravel().astype(np.float32))
         faces, cells = (split(c, grid.shape) for c in fw.pml_coefficients(grid, sim.dt))
         state = dict(p=p0.astype(float), u=[np.zeros(grid.shape) for _ in range(3)],
                      qv=[np.zeros(grid.shape) for _ in range(3)], qp=[np.zeros(grid.shape) for _ in range(3)])
         for _ in range(25):
             sim.step()
             reference_step(state, solid, faces, cells, sim.courant, grid.pml)
-        got = sim.p.cpu().numpy().reshape(grid.shape)
+        got = fw.cp.asnumpy(sim.p).reshape(grid.shape)
         np.testing.assert_allclose(got, state['p'], atol=2e-5 * np.abs(state['p']).max())
         for axis, u in enumerate([sim.ux, sim.uy, sim.uz]):
-            np.testing.assert_allclose(u.cpu().numpy().reshape(grid.shape), state['u'][axis], atol=2e-5)
+            np.testing.assert_allclose(fw.cp.asnumpy(u).reshape(grid.shape), state['u'][axis], atol=2e-5)
 
     def test_metal_matches_reference_with_impedance(self):
         grid = fw.Grid(.1, (0., 0., 0.), (14, 11, 9), 3)
@@ -135,17 +135,17 @@ class Kernels(unittest.TestCase):
         sim = fw.Simulation(grid, solid, admittance=admit)
         rng = np.random.default_rng(3)
         p0 = rng.standard_normal(grid.shape) * (solid == 0)
-        sim.p.copy_(fw.torch.from_numpy(p0.ravel().astype(np.float32)))
+        sim.p[:] = fw.cp.asarray(p0.ravel().astype(np.float32))
         faces, cells = (split(c, grid.shape) for c in fw.pml_coefficients(grid, sim.dt))
         state = dict(p=p0.astype(float), u=[np.zeros(grid.shape) for _ in range(3)],
                      qv=[np.zeros(grid.shape) for _ in range(3)], qp=[np.zeros(grid.shape) for _ in range(3)])
         for _ in range(25):
             sim.step()
             reference_step(state, solid, faces, cells, sim.courant, grid.pml, admit)
-        got = sim.p.cpu().numpy().reshape(grid.shape)
+        got = fw.cp.asnumpy(sim.p).reshape(grid.shape)
         np.testing.assert_allclose(got, state['p'], atol=2e-5 * np.abs(state['p']).max())
         for axis, u in enumerate([sim.ux, sim.uy, sim.uz]):
-            np.testing.assert_allclose(u.cpu().numpy().reshape(grid.shape), state['u'][axis], atol=2e-5)
+            np.testing.assert_allclose(fw.cp.asnumpy(u).reshape(grid.shape), state['u'][axis], atol=2e-5)
 
     def test_impedance_room_is_stable_and_passive(self):
         # Closed box without PML: rigid walls conserve the discrete energy, any
@@ -158,15 +158,15 @@ class Kernels(unittest.TestCase):
         energies = {}
         for y in (0.0, .02, 1.0, 20.0):
             sim = fw.Simulation(grid, solid, admittance={1: y})
-            sim.p.copy_(fw.torch.from_numpy(p0.ravel().astype(np.float32)))
+            sim.p[:] = fw.cp.asarray(p0.ravel().astype(np.float32))
             curve = []
             for n in range(6000):
                 if n % 200 == 199:
                     # Leapfrog's conserved form: |p^n|^2 + u^(n-1/2) . u^(n+1/2).
-                    p = sim.p.cpu().numpy().astype(float)
-                    before = [v.cpu().numpy().astype(float) for v in (sim.ux, sim.uy, sim.uz)]
+                    p = fw.cp.asnumpy(sim.p).astype(float)
+                    before = [fw.cp.asnumpy(v).astype(float) for v in (sim.ux, sim.uy, sim.uz)]
                     sim.step()
-                    after = [v.cpu().numpy().astype(float) for v in (sim.ux, sim.uy, sim.uz)]
+                    after = [fw.cp.asnumpy(v).astype(float) for v in (sim.ux, sim.uy, sim.uz)]
                     curve.append(float((p ** 2).sum() + sum((a * b).sum() for a, b in zip(before, after))))
                 else:
                     sim.step()
