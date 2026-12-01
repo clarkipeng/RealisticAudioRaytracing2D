@@ -1,0 +1,312 @@
+== c100
+PATH_BUDGET c100: tracer 12.40 [11.31-13.02] ms, audio 3.27 [2.80-4.43] ms, CPU calls 0.76 [0.54-0.94] ms; 120 updates, population 100000 [100000-100000], in flight 82715, trace-tree rebuilds 1, overflowed 0, load ? -> ?
+-- card samples:
+baseline
+03:12:06 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:12:09 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:12:13 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:12:17 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:12:21 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:12:25 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:12:29 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:12:32 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:12:36 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:12:40 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+03:12:44 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+03:12:57 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+03:13:10 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:13:23 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm 1 Unity.exe
+03:13:36 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:13:49 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:14:02 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:14:15 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:14:28 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:14:41 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:14:54 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:15:08 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:15:21 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:15:34 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:15:47 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:16:00 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:16:13 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:16:27 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:16:40 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:16:53 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:17:07 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:17:20 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:17:33 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:17:47 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:18:00 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:18:13 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:18:26 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:18:40 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:18:53 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:19:06 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:19:19 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:19:32 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:19:45 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:19:59 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:20:12 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:20:25 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm - Unity.exe
+03:20:38 card 75 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+  win 37216 C+G sm 53 Unity.exe
+03:20:51 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+== c23k
+PATH_BUDGET c23k: tracer 4.35 [4.02-4.77] ms, audio 2.91 [2.32-4.05] ms, CPU calls 0.58 [0.44-0.82] ms; 120 updates, population 23000 [23000-23000], in flight 18989, trace-tree rebuilds 1, overflowed 0, load ? -> ?
+-- card samples:
+baseline
+03:49:15 card 1 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:49:19 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:49:24 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:49:28 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:49:33 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:49:37 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:49:42 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:49:46 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:49:51 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+03:49:55 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+03:49:59 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+03:50:13 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+03:50:26 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 27468 C+G sm - Unity.exe
+  win 34872 C+G sm - Unity.exe
+03:50:40 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 27468 C+G sm - Unity.exe
+  win 34872 C+G sm - Unity.exe
+03:50:46 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+== auto6
+PATH_BUDGET auto6: tracer 2.99 [2.64-3.52] ms, audio 2.81 [2.34-3.58] ms, CPU calls 0.58 [0.44-0.79] ms; 320 updates, population 5476 [4976-7461], in flight 5377, trace-tree rebuilds 1, overflowed 0, load ? -> ?
+-- card samples:
+baseline
+04:44:08 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+04:44:14 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+04:44:20 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+04:44:27 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+04:44:33 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+04:44:38 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+04:44:44 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+04:44:50 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+04:44:55 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+baseline
+04:45:01 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+04:45:06 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+04:45:21 card 0 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+04:45:36 card 0 %
+  win 6164 C+G sm - Unity.exe
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+04:45:51 card 0 %
+  win 6164 C+G sm - Unity.exe
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
+04:45:59 card 2 %
+  win 25760 C+G sm - steam.exe
+  win 34872 C+G sm - Unity.exe
