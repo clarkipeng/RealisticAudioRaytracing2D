@@ -186,7 +186,7 @@ The narrowest beam that spans a path of length L is the one whose largest radius
 
 w² = λ L / π,
 
-with λ the band-centre wavelength and L the unfolded path length from the chain's origin (the source, a scattering point or an edge) to the ray's closest approach to the listener's image (the width at the image's own distance, which grows with ρ, made the kernel integrate to 1.036 at 125 Hz; notebook [beam-utd](benchmarks/beam-utd-2026-11-24/README.md)).
+with λ the band-centre wavelength and L the unfolded path length from the chain's origin (the source, a scattering point or an edge) to the listener's image.
 For comparison the first Fresnel zone at mid-path has radius √(λL/4) = 0.89 √(λL/π), so the kernel is a Fresnel-zone-wide beam; no constant is tuned (K's 1/e² radius is w).
 At 1 kHz, w is 0.8 m after 6 m and 1.5 m after 20 m; at 125 Hz, 2.3 m and 4.2 m.
 

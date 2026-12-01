@@ -73,9 +73,7 @@ float PathStep, PathLaunchScale;
 // at least one specular reflection scores at the listener with a normalised Gaussian kernel of its distance rho
 // from the listener (the ray's unfolded line against the listener image), K(rho) = 2 / (pi w^2)
 // exp(-2 rho^2 / w^2), whose width per band is that of the narrowest Gaussian beam that spans the
-// unfolded path length L from the chain's origin to the ray's closest approach to the listener image:
-// w^2 = lambda L / pi (waist sqrt(lambda L / 2 pi) at mid-path). L is the closest approach's, not the
-// image's distance sqrt(L^2 + rho^2): a width that grows with rho made the kernel integrate to 1.036 at 125 Hz. The first
+// unfolded path length Lu: w^2 = lambda Lu / pi (waist sqrt(lambda Lu / 2 pi) at mid-path). The first
 // segment after a source, a scattering point or an edge is not scored: the exact direct sound and the
 // next-event connections count it.
 // The listener's clearance R (distance to the nearest surface, from 256 rays; PathClearance, once per
@@ -1024,12 +1022,12 @@ void TracePath(uint index)
             // chain (one listener image) is scored once, by its own segment, whether or not the closest approach
             // falls inside the segment (persistent: in the update during which the ray passes the closest point,
             // or at the segment's end); the listener must be in front of the latest plane and visible from the
-            // segment. The width uses the unfolded distance to the closest approach, the time the listener image's.
+            // segment. Width and time use the unfolded distance from the chain's origin to the listener image.
             scored = true;
             float3 offset = L - p - d * along;
             float rho2 = dot(offset, offset), lc = chain.travelled + along;
             float lu = sqrt(max(lc * lc + rho2, RayEpsilon * RayEpsilon));
-            float lambda0 = SpeedOfSound / MethodBandHz(0), w20 = lambda0 * max(lc, RayEpsilon) / RayPi, clearance = asfloat(PATH_CLEARANCE_READ[PathEndsAt(0)]);
+            float lambda0 = SpeedOfSound / MethodBandHz(0), w20 = lambda0 * lu / RayPi, clearance = asfloat(PATH_CLEARANCE_READ[PathEndsAt(0)]);
             // A point of the segment nearest the listener, kept 4 RayEpsilon (perpendicular) off the walls at both
             // ends, so that the visibility test cannot start inside a wall's tolerance and see through it.
             float startInset = max(0, 4 * RayEpsilon / max(abs(dot(d, plane.xyz)), 1e-3) - sinceStart);

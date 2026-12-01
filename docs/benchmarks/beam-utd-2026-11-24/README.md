@@ -1,6 +1,6 @@
 # The beam kernel and UTD near reflection boundaries, against FDTD
 
-What changed for the reader: the beam kernel's width now comes from the ray's closest approach to the listener image, so the kernel integrates to 1 in every band.
+What changed for the reader: nothing in the shader. Both candidate changes were measured against FDTD and neither is kept: the closest-approach beam width moves nothing a test can show, and the UTD lit-face term is not where the error is.
 The UTD lit-face term is not changed, because the wave runs show that UTD is not where the error is.
 The excess near and beyond a reflection boundary is the beams' Gaussian tail, and no change small enough to keep fixes it.
 
@@ -20,7 +20,7 @@ The ray side is `TakeChecks.MeasureBeamUtdArc` (`ACOUSTIC_BEAM_UTD=1`; `beams` t
 
 Over the lit side and the transition, angles up to 170 degrees, the four cases separately (a positive number is too much energy):
 
-| Case | 125 Hz before | 250 | 500 | 1,000 | 125 Hz after | 250 | 500 | 1,000 |
+| Case | 125 Hz before | 250 | 500 | 1,000 | 125 Hz lc width | 250 | 500 | 1,000 |
 |---|---|---|---|---|---|---|---|---|
 | half-plane, A | +0.18 | +0.06 | +0.05 | +0.20 | +0.11 | -0.01 | -0.01 | +0.17 |
 | wedge, A | +0.34 | +0.24 | +0.23 | +0.38 | +0.28 | +0.17 | +0.17 | +0.34 |
@@ -30,7 +30,7 @@ Over the lit side and the transition, angles up to 170 degrees, the four cases s
 The mean absolute error over these 16 values falls from 0.149 to 0.129 dB.
 By region of the arc (mean of the four cases):
 
-| Region | before: 125 / 250 / 500 / 1,000 | after: 125 / 250 / 500 / 1,000 | beams only |
+| Region | before: 125 / 250 / 500 / 1,000 | lc width: 125 / 250 / 500 / 1,000 | beams only |
 |---|---|---|---|
 | lit, 10 degrees or more inside the boundary | -0.17 / -0.07 / -0.07 / +0.06 | -0.23 / -0.13 / -0.11 / +0.03 | -0.33 / -0.19 / -0.16 / -0.01 |
 | within 10 degrees of the boundary | +5.28 / +4.48 / +3.66 / +2.97 | +5.17 / +4.38 / +3.60 / +2.94 | +5.01 / +4.27 / +3.49 / +2.82 |
@@ -39,11 +39,11 @@ By region of the arc (mean of the four cases):
 
 ## What the wave runs say
 
-- **Normalisation.**
-  The kernel's width grew with the listener's offset rho from the ray (width at the image's distance sqrt(L^2 + rho^2)), so it integrated to 1.036 at 125 Hz.
-  With the width at the closest approach L the scattered energy falls by 0.6 to 1.7% (0.03 to 0.07 dB) over the lit side and the transition, and the error moves toward zero in 11 of the 16 values above (the other five, all of half-plane B and wedge B at 125 Hz, move 0.02 to 0.06 dB away).
-  The lit-side region reads 0.06 dB lower, which is inside the FDTD's own accuracy; the change is kept because the kernel then integrates to 1 by construction.
-  The 21 `TakeChecks.Methods` checks pass with it.
+- **Normalisation (change not kept).**
+  Taking the width at the ray's closest approach L instead of the image's distance (the "lc width" columns) integrates the kernel to 1 where the old width integrates to 1.036 at 125 Hz, and it moves 11 of the 16 values toward the wave (0.149 to 0.129 dB), but by 0.03 to 0.07 dB, inside the FDTD's own accuracy.
+  A single specular reflection off a large mirror (125 Hz, 2^20 rays) reads 1.014, 1.024 and 1.035 times the image-source energy for source-listener distances of 5.5, 1.4 and 0.36 m with the closest-approach width, and 1.016, 1.025 and 1.035 with the old one: the two widths differ by 0.1 to 0.2%, not 3.6%.
+  So no measurement moves with the width, no test can fail on it, and the shader keeps the old line.
+  Unsettled: the offset the mirror reads (+1.4 to +3.5%, growing as the beam widens against the path) is not the width; its cause is not found.
 - **The error is the beams'.**
   With the edge terms off the arcs are within 1 dB of the full method up to the plane of the screen, 180 degrees; UTD's terms only matter behind the screen, where the full method reads within 0.4 dB of the wave and the beams read nothing.
   So the 25 to 30% (1.3 dB) deficit on the lit side and the excess beyond the boundary are properties of the beam kernel, not of UTD's lit-face term.
