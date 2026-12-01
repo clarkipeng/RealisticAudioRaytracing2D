@@ -1,0 +1,27 @@
+// RayQueryChecks: the same scene queries (Geometry.hlsl TraceScene) through the software tree and through the hardware ray query.
+#pragma kernel Software USE_BVH
+#pragma kernel RayQuery USE_BVH USE_RAYQUERY
+#if defined(USE_RAYQUERY) && defined(SHADER_API_D3D12)
+#pragma require inlineraytracing
+#include "UnityRayQuery.cginc"
+#endif
+#include "../../Shaders/Geometry.hlsl"
+
+// Per ray two float4s: origin and limit, direction and mode (0 closest hit, 1 any hit); the results likewise:
+// (the primitive as bits, the distance, found, 0) and the normal.
+StructuredBuffer<float4> QueryRays;
+RWStructuredBuffer<float4> QueryResults;
+uint QueryCount;
+
+void Query(uint i)
+{
+    if (i >= QueryCount) return;
+    float4 o = QueryRays[2 * i], d = QueryRays[2 * i + 1];
+    uint hit; float distance; float3 normal;
+    bool found = d.w == 0 ? NearestHit(0, o.xyz, d.xyz, o.w, false, hit, distance, normal)
+                          : TraceScene(0, o.xyz, d.xyz, RayEpsilon, o.w, false, true, 0xffffffff, hit, distance, normal);
+    QueryResults[2 * i] = float4(asfloat(found ? hit : 0xffffffff), found ? distance : 0, found ? 1 : 0, 0);
+    QueryResults[2 * i + 1] = float4(normal, 0);
+}
+[numthreads(64,1,1)] void Software(uint3 id:SV_DispatchThreadID) { Query(id.x); }
+[numthreads(64,1,1)] void RayQuery(uint3 id:SV_DispatchThreadID) { Query(id.x); }

@@ -23,7 +23,7 @@ internal sealed class StaticTraceTree
     // Merged tree (relative to its own arrays) and the top tree: nodes from nodeBase in the GPU buffer, indices from indexBase.
     DirectBvh.Node[] merged = Array.Empty<DirectBvh.Node>();
     int[] mergedIndices = Array.Empty<int>();
-    int mergedRoot = -1;
+    int mergedRoot = -1, mergedTree;
     Task<(DirectBvh.Node[] nodes, int[] indices, int root, int tree)> rebuilding;
     public readonly DirectBvh.Node[] Nodes;    // [top tree topCapacity][merged tree], absolute links
     public readonly int[] Indices;             // the merged tree's triangle order, absolute (from indexBase)
@@ -88,7 +88,7 @@ internal sealed class StaticTraceTree
     }
     void Install((DirectBvh.Node[] nodes, int[] indices, int root, int tree) tree)
     {
-        merged = tree.nodes; mergedIndices = tree.indices; mergedRoot = tree.root; MergedNodeCount = merged.Length;
+        merged = tree.nodes; mergedIndices = tree.indices; mergedRoot = tree.root; mergedTree = tree.tree; MergedNodeCount = merged.Length;
         for (int i = 0; i < merged.Length; i++)
         {
             var node = merged[i];
@@ -140,6 +140,24 @@ internal sealed class StaticTraceTree
                 left = (uint)BitConverter.SingleToInt32Bits(e2.x), right = (uint)BitConverter.SingleToInt32Bits(e2.y), first = (uint)BitConverter.SingleToInt32Bits(e2.z)};
         }
         return (nodes, order, root, built);
+    }
+    // The hardware ray query's scene (RayQueryScene): only while every object that has a mesh is in the merged tree, with its triangles
+    // stored in the node array (InlineTriangles), the queries' triangles are these, in this order; `TriangleBase` is the first one's
+    // index in the GPU's node array. A moved object leaves the merged set, and the queries descend the software tree again.
+    public bool AllMerged => mergedRoot >= 0 && InlineTriangles; // TEMPTIMING
+    public int TriangleBase => nodeBase + topCapacity + mergedTree;
+    public int TriangleCount => merged.Length - mergedTree;
+    public Vector3[] TriangleVertices()
+    {
+        var vertices = new Vector3[3 * TriangleCount];
+        for (int k = 0; k < TriangleCount; k++)
+        {
+            var node = merged[mergedTree + k];
+            Vector3 a = node.min, e1 = node.max,
+                    e2 = new Vector3(BitConverter.Int32BitsToSingle((int)node.left), BitConverter.Int32BitsToSingle((int)node.right), BitConverter.Int32BitsToSingle((int)node.first));
+            vertices[3 * k] = a; vertices[3 * k + 1] = a + e1; vertices[3 * k + 2] = a + e2;
+        }
+        return vertices;
     }
     static float AbsMax(Vector3 v) => Mathf.Max(Mathf.Abs(v.x), Mathf.Max(Mathf.Abs(v.y), Mathf.Abs(v.z)));
     // The top tree: the merged tree as one instance (identity pose) and every moved object as its own (DirectBvh's instance

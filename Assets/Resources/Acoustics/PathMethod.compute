@@ -12,6 +12,9 @@
 #pragma kernel TracePath3DBvhDoppler USE_BVH PATH_DOPPLER
 // The work profile (MethodTransport.WorkProfile, README part 46): the Doppler walk counting its scene traversals per kind of query.
 #pragma kernel TracePath3DBvhProfile USE_BVH PATH_DOPPLER PATH_PROFILE
+// The same walks with the scene queries on the hardware ray query (RayQueryScene), while nothing that has a mesh has moved.
+#pragma kernel TracePath3DRayQuery USE_BVH USE_RAYQUERY
+#pragma kernel TracePath3DRayQueryDoppler USE_BVH USE_RAYQUERY PATH_DOPPLER
 #pragma kernel PathTraceBenchKernel USE_BVH
 #pragma kernel PathEdgeWeights3D
 #pragma kernel PathEdgeWeights3DBvh USE_BVH
@@ -29,6 +32,10 @@
 #pragma kernel PathSortScanKernel
 #pragma kernel PathSortScatterKernel
 
+#if defined(USE_RAYQUERY) && defined(SHADER_API_D3D12)
+#pragma require inlineraytracing
+#include "UnityRayQuery.cginc"
+#endif
 // The Doppler walks read the edge distribution and the listener's clearance through read-only views of them
 // (MethodCommon.hlsl, MethodPath.hlsl): as UAVs they made 10, over the 8 Unity supports (README part 44). Only there:
 // the static walks compile as before, so their outputs stay bit-identical.
@@ -47,6 +54,8 @@ StructuredBuffer<uint> PathClearanceRead;
 
 [numthreads(64,1,1)] void TracePath3D(uint3 id:SV_DispatchThreadID) { PathPairIndex = id.y; TracePath(id.x); }
 [numthreads(64,1,1)] void TracePath3DBvh(uint3 id:SV_DispatchThreadID) { PathPairIndex = id.y; TracePath(id.x); }
+[numthreads(64,1,1)] void TracePath3DRayQuery(uint3 id:SV_DispatchThreadID) { PathPairIndex = id.y; TracePath(id.x); }
+[numthreads(64,1,1)] void TracePath3DRayQueryDoppler(uint3 id:SV_DispatchThreadID) { PathPairIndex = id.y; TracePath(id.x); }
 [numthreads(64,1,1)] void TracePath3DDoppler(uint3 id:SV_DispatchThreadID) { PathPairIndex = id.y; TracePath(id.x); }
 [numthreads(64,1,1)] void TracePath3DBvhDoppler(uint3 id:SV_DispatchThreadID) { PathPairIndex = id.y; TracePath(id.x); }
 [numthreads(64,1,1)] void TracePath3DWalk(uint3 id:SV_DispatchThreadID) { PathPairIndex = id.y; TracePath(id.x); }

@@ -42,6 +42,8 @@ public static partial class TakeRender
         public int maximumResponsesPerBatch=64;
         [Tooltip("Use local mesh hierarchies with refitted instance bounds for static and moving geometry.")]
         public bool useBvh;
+        [Tooltip("Path method: the walk's scene queries on the hardware ray query (D3D12 inline ray tracing) while no object with a mesh has moved; otherwise, or when off, the software tree.")]
+        public bool useRayQuery;
         public Transport transport;
         public Synthesis synthesis=Synthesis.Spectral;
         public AudioBackend audioBackend;

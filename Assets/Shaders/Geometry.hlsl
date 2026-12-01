@@ -272,12 +272,35 @@ bool TraceMesh(uint root, State pose, uint stateOffset, float3 origin, float3 di
     return false;
 }
 #endif
+#if defined(USE_RAYQUERY) && defined(SHADER_API_D3D12)
+// The hardware ray query (RayQueryScene): the merged tree's triangles, in world space, queried in place. The primitive and the normal
+// come from the stored triangle the hit names, as in ConsiderTriangle. Only while nothing that has a mesh has moved.
+RaytracingAccelerationStructure RayQueryStructure;
+uint RayQueryTriangles; // the first stored triangle's index in BvhNodes
+bool RayQueryTrace(float3 origin, float3 direction, float minimum, float maximum, bool anyHit, out uint hit, out float distance, out float3 normal)
+{
+    RayDesc ray; ray.Origin = origin; ray.Direction = direction; ray.TMin = minimum; ray.TMax = maximum;
+    UnityRayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+    query.TraceRayInline(RayQueryStructure, anyHit ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : RAY_FLAG_NONE, 0xff, ray);
+    while (query.Proceed()) {}
+    hit = 0xffffffff; distance = maximum; normal = 0;
+    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return false;
+    BvhNode t = BvhNodes[RayQueryTriangles + query.CommittedPrimitiveIndex()];
+    hit = asuint(t.boundsMin.w); distance = query.CommittedRayT();
+    normal = normalize(cross(t.boundsMax.xyz, asfloat(t.links.xyz)));
+    return true;
+}
+#endif
 // Shared any-hit / closest-hit traversal. Each median-split level needs at most 32 stack entries.
 bool TraceScene(uint stateOffset, float3 origin, float3 direction, float minimum, float maximum, bool is2D,
                 bool anyHit, uint ignoredOwner, out uint hit, out float distance, out float3 normal)
 {
     hit = 0xffffffff; distance = maximum; normal = 0;
     PROFILE_QUERY();
+#if defined(USE_RAYQUERY) && defined(SHADER_API_D3D12)
+    if (ignoredOwner == 0xffffffff && !is2D)
+        return RayQueryTrace(origin, direction, minimum, maximum, anyHit, hit, distance, normal);
+#endif
 #ifdef USE_BVH
     uint stack[32], depth = 0, index = ignoredOwner == 0xffffffff ? BvhTraceRoot : 0;
     while (BvhNodeCount > 0) // (the trace tree lies after the BvhNodeCount nodes of the instance tree)

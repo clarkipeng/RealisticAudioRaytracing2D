@@ -71,7 +71,11 @@ internal sealed class MethodTransport : IDisposable
     // Path: the delay rates (Doppler on reflections, MethodPath.hlsl "Delay rates") are compiled into the walk's
     // PATH_DOPPLER kernels only, dispatched while anything in the dispatched states moves and, with persistent rays, for
     // a horizon after (the rays in flight still carry the rates of what moved). A static scene runs the walk without them.
-    readonly int traceStatic = -1, traceDoppler = -1, traceProfile = -1, benchKernel = -1;
+    readonly int traceStatic = -1, traceDoppler = -1, traceProfile = -1, benchKernel = -1, traceRayQuery = -1, traceRayQueryDoppler = -1;
+    // The walk's scene queries on the hardware ray query (settings.useRayQuery): its scene, and whether it holds the whole scene now.
+    RayQueryScene rayQuery;
+    bool rayQueryReady;
+    int rayQueryTriangles;
     bool moving, doppler;
     long dopplerUntil = -1;
     public bool Doppler => doppler;
@@ -167,6 +171,12 @@ internal sealed class MethodTransport : IDisposable
         persistent = settings.pathPersistent;
         if (persistent) { beginKernel = shader.FindKernel("PathPersistentBeginKernel"); ringKernel = shader.FindKernel("PathRingKernel"); edgeCopyKernel = shader.FindKernel("PathEdgeCopyKernel"); }
         traceStatic = traceKernel; traceDoppler = shader.FindKernel("TracePath3D" + suffix + "Doppler");
+        if (settings.useRayQuery)
+        {
+            if (!settings.useBvh || !RayQueryScene.Supported) throw new NotSupportedException("The hardware ray query needs the tree and inline ray tracing (D3D12).");
+            traceRayQuery = shader.FindKernel("TracePath3DRayQuery"); traceRayQueryDoppler = shader.FindKernel("TracePath3DRayQueryDoppler");
+            rayQuery = new RayQueryScene();
+        }
         if (settings.useBvh) { traceProfile = shader.FindKernel("TracePath3DBvhProfile"); benchKernel = shader.FindKernel("PathTraceBenchKernel"); }
         if (population) { sortCountKernel = shader.FindKernel("PathSortCountKernel"); sortScanKernel = shader.FindKernel("PathSortScanKernel"); sortScatterKernel = shader.FindKernel("PathSortScatterKernel"); }
         if (audio) expandKernel = shader.FindKernel("PathExpandDirect");
@@ -305,6 +315,7 @@ internal sealed class MethodTransport : IDisposable
             bool anyTransmission = transmissive || volumeData.Length > 0;
             var kernels = new List<int> {traceKernel, clearKernel, edgeWeightKernel, edgeScanKernel, clearanceKernel, mediaKernel, traceDoppler};
             if (traceProfile >= 0) kernels.AddRange(new[] {traceProfile, benchKernel});
+            if (traceRayQuery >= 0) kernels.AddRange(new[] {traceRayQuery, traceRayQueryDoppler});
             if (expandKernel >= 0) kernels.Add(expandKernel);
             if (persistent) kernels.AddRange(new[] {beginKernel, ringKernel, edgeCopyKernel});
             if (population) kernels.AddRange(new[] {sortCountKernel, sortScanKernel, sortScatterKernel});
@@ -642,6 +653,11 @@ internal sealed class MethodTransport : IDisposable
         bool want = moving || (persistent && persistentUpdates < dopplerUntil);
         doppler = want;
         traceKernel = doppler ? traceDoppler : traceStatic;
+        if (rayQueryReady && !(WorkProfile && traceProfile >= 0))
+        {
+            traceKernel = doppler ? traceRayQueryDoppler : traceRayQuery;
+            BindRayQuery(shader, traceKernel);
+        }
         if (WorkProfile && traceProfile >= 0) { if (EnsureWorkProfile()) bind(); traceKernel = traceProfile; doppler = true; }
     }
     // The work profile (measurement, README part 46): the walk's PATH_PROFILE kernel (the Doppler walk with counters) counts per
@@ -725,6 +741,21 @@ internal sealed class MethodTransport : IDisposable
             b.Append(FormattableString.Invariant($"  {ProfileKindNames[k]}: {t.queries[k] / rays:F3} queries per thread ({100.0 * t.queries[k] / Math.Max(1, queries):F1}%), {t.nodes[k] / (double)Math.Max(1, t.queries[k]):F1} node visits and {t.triangles[k] / (double)Math.Max(1, t.queries[k]):F1} triangle tests per query, {100.0 * t.nodes[k] / Math.Max(1, nodes):F1}% of node visits\n"));
         return b.ToString();
     }
+    // The hardware ray query's scene from the merged tree (after StaticTraceTree's update): used while every mesh is in it.
+    internal void UpdateRayQuery(StaticTraceTree trace)
+    {
+        if (rayQuery == null) return;
+        rayQueryReady = trace.AllMerged && trace.TriangleCount > 0;
+        if (!rayQueryReady) return;
+        if (trace.MergedChanged || rayQuery.Rebuilds == 0) rayQuery.Build(trace.TriangleVertices());
+        rayQueryTriangles = trace.TriangleBase;
+    }
+    internal void BindRayQuery(ComputeShader target, int kernel)
+    {
+        target.SetRayTracingAccelerationStructure(kernel, "RayQueryStructure", rayQuery.Structure); target.SetInt("RayQueryTriangles", rayQueryTriangles);
+    }
+    internal bool RayQueryActive => rayQueryReady;
+    internal RayQueryScene RayQuery => rayQuery;
     // The root of the scene queries' tree (TransportSolver: StaticTraceTree.Root; 0, the instance tree).
     public int TraceRoot;
     // Profiling (measurement only): a fence after every phase, and seconds per phase
@@ -1041,5 +1072,6 @@ internal sealed class MethodTransport : IDisposable
         counts?.Dispose();
         arrivals?.Dispose(); arrivalCounts?.Dispose(); paths?.Dispose(); edgeCdf?.Dispose(); clearance?.Dispose(); pairObjects?.Dispose(); mirrorCdf?.Dispose();
         pathRays?.Dispose(); pathLive?.Dispose(); edgeWeights?.Dispose(); cohortCounts?.Dispose(); sortBuckets?.Dispose(); sortEntries?.Dispose();
+        rayQuery?.Dispose();
     }
 }

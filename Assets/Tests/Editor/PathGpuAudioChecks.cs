@@ -163,7 +163,7 @@ public partial class TakeChecks
     // rounds, the work profile of 16 updates, MethodTransport.WorkProfile), merged (0: the GPU queries descend the instance tree,
     // not StaticTraceTree's), inline (0: the merged tree's leaves index the primitives instead of storing their triangles), stages (1: a fence after each
     // stage of the tracer's update, PATH_STAGE lines with each stage's time), mergedWalk (0: the pairs walked one by one, MethodTransport.MergedWalk),
-    // denoisePerPair (1: one denoiser per pair, each dispatched alone, GpuAudio.EnablePathDenoiser), hopBatch (the spectral hops
+    // rayQuery (1: the walk's scene queries on the hardware ray query, RayQueryScene), denoisePerPair (1: one denoiser per pair, each dispatched alone, GpuAudio.EnablePathDenoiser), hopBatch (the spectral hops
     // rendered per batch, 1: hop by hop, GpuAudio.HopBatch); default "base:".
     // All variants live in one process and are measured interleaved, in rounds of 8 updates each
     // (ACOUSTIC_PATH_BUDGET_ROUNDS, default 25), after a horizon of warm-up updates each, so drift from other work on
@@ -234,6 +234,7 @@ public partial class TakeChecks
                         case "profile": v.profile = value != 0; break;
                         case "maximum": maximum = value; break;
                         case "merged": v.merged = value != 0; break;
+                        case "rayQuery": settings.useRayQuery = value != 0; break;
                         case "inline": v.inline = value != 0; break;
                         case "stages": v.stages = value != 0; break;
                         case "mergedWalk": v.mergedWalk = value != 0; break;
@@ -298,6 +299,8 @@ public partial class TakeChecks
                 v.cursor = sample + step;
             }
             foreach (var v in variants) for (int u = 0; u < v.solver.Method.WarmUpdates; u++) Update(v, -1);
+            // (a rayQuery variant that fell back to the software tree would be timed as the wrong thing)
+            foreach (var v in variants) if (v.solver.Method.RayQuery != null) Assert.That(v.solver.Method.RayQueryActive, "the hardware ray query holds the scene in " + v.name);
             for (int r = 0; r < rounds; r++) foreach (var v in variants) for (int u = 0; u < perRound; u++) Update(v, r);
             // The work profile (profile=1, README part 46): after the timed rounds, 16 updates of the walk's counting kernel.
             foreach (var v in variants)

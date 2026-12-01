@@ -196,6 +196,7 @@ public sealed class TransportSolver : IDisposable
                     bvhIndices.SetData(trace.Indices, 0, geometry.Length, trace.Indices.Length);
                 }
                 method.TraceRoot = trace.Root;
+                method.UpdateRayQuery(trace);
             }
         }
         for (int i = 0; i < frames * scene.objects.Length; i++)
@@ -207,6 +208,14 @@ public sealed class TransportSolver : IDisposable
                                flags = (uint)state[i].flags };
         states.SetData(packed, 0, 0, frames * scene.objects.Length);
         UploadSeconds += TakeRender.Elapsed(start);
+    }
+    // Checks (RayQueryChecks): the scene's buffers and tree after Upload, to query them from a kernel of the check's own.
+    internal void UploadScene(AcousticTake.State[] state) => Upload(state, 1);
+    internal void BindScene(ComputeShader shader, int kernel)
+    {
+        shader.SetBuffer(kernel, "Primitives", primitives); shader.SetBuffer(kernel, "States", states);
+        shader.SetBuffer(kernel, "BvhNodes", bvhNodes); shader.SetBuffer(kernel, "BvhIndices", bvhIndices);
+        shader.SetInt("BvhNodeCount", bvh.NodeCount); shader.SetInt("BvhTraceRoot", method.TraceRoot); shader.SetInt("PrimitiveCount", geometry.Length);
     }
     // Profiling (MeasurePathLiveBudget merged=0): the GPU queries descend the instance tree instead of StaticTraceTree's.
     internal bool TraceTreeEnabled { set { if (bvh?.Trace != null) bvh.Trace.Enabled = value; } }
