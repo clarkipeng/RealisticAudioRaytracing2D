@@ -2,18 +2,24 @@
 """Run the offline Unity sequence at background priority with an owned-process memory guard."""
 import argparse
 import json
+import os
 from pathlib import Path
 import shutil
 import signal
 import subprocess
+import sys
 import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dlss_jobs as dj  # noqa: E402
+import heavy_guard as hg  # noqa: E402
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project', required=True, type=Path, help='Isolated Unity project copy')
     parser.add_argument('--output', required=True, type=Path, help='New capture directory')
-    parser.add_argument('--unity', default='/Applications/Unity/Hub/Editor/6000.4.1f1/Unity.app/Contents/MacOS/Unity')
+    parser.add_argument('--unity', default=str(dj.UNITY))
     parser.add_argument('--first-frame', type=int, default=0)
     parser.add_argument('--end-frame', type=int, help='Exclusive frame limit; defaults to the sequence end')
     parser.add_argument('--work-fraction', type=float, default=.2)
@@ -35,7 +41,7 @@ def main():
     nice = shutil.which('nice')
     if not nice:
         parser.error('This capture launcher requires POSIX nice and ps.')
-    command = [nice, '-n', '19', args.unity, '-batchmode', '-quit', '-force-d3d12' if args.unity.endswith('.exe') else '-force-metal', '-disable-audio',
+    command = ['nice', '-n', '19', args.unity, '-batchmode', '-quit', '-force-d3d12' if args.unity.endswith('.exe') else '-force-metal', '-disable-audio',
                '-job-worker-count', '1', '-projectPath', str(args.project.resolve()), '-executeMethod',
                'ChurchPresentationCapture.CaptureSequence', '-sequenceOutput', str(output),
                '-sequenceFirstFrame', str(args.first_frame), '-sequenceEndFrame', str(args.end_frame if args.end_frame is not None else 2147483647),
@@ -43,8 +49,8 @@ def main():
     if args.render_job:
         job = json.loads(args.render_job.read_text())
         job['workFraction'] = args.work_fraction
-        job['take'] = str((args.render_job.parent / job['take']).resolve())
-        job['output'] = str(output)
+        job['take'] = hg.host_path((args.render_job.parent / job['take']).resolve())
+        job['output'] = hg.host_path(output)
         guarded = output.with_suffix('.job.json')
         guarded.write_text(json.dumps(job, indent=2)+'\n')
         method = command.index('-executeMethod')
@@ -63,7 +69,8 @@ def main():
         command = [shutil.which('taskpolicy'), '-b'] + command
     samples = []
     start = time.monotonic()
-    process = subprocess.Popen(command)
+    host_args, host_env = hg.host_command(command, dict(os.environ))   # on the PC: Windows paths, no nice
+    process = subprocess.Popen(host_args, env=host_env)
     print(f'Background capture PID {process.pid}; frame work fraction {args.work_fraction:.0%}', flush=True)
 
     def interrupted(signum, frame):

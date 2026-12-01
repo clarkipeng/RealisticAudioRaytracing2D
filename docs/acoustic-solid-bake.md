@@ -26,6 +26,9 @@ The boundary fixes that representation problem; it does not supply missing highe
    .context/solid-python/bin/python -m pip install -r tools/solid-boundary-requirements.txt
    ```
 
+   On the gaming PC the editor is the Windows Unity, which cannot run a Linux venv.
+   `tools/dlss_jobs.py` (`ensure_solid_python`) makes the Windows venv with `uv.exe` the first time a Unity run needs it, at `aw/audio-raytracing/solid-python` on the Windows drive, and passes its `python.exe` to Unity as `ACOUSTIC_SOLID_PYTHON`.
+
 4. Edit and save the scene normally; there is no bake step.
    The inspector shows whether the exterior is current, building or failed, with **Retry** after a failure.
    The root and members must all be registered geometry bindings; the manager's normal registration discovers them.

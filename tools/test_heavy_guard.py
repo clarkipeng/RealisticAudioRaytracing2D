@@ -90,6 +90,17 @@ class HeavyGuardTests(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     hg.HeavyLock(log=lambda m: None).__enter__()
 
+    def test_windows_job_gets_windows_paths_in_arguments_and_environment(self):
+        # Unity.exe cannot read /mnt/c/... : a path argument, a path in the job file and a path variable (the solid-bake
+        # Python) must all reach it as C:\\...; other ACOUSTIC_ variables pass unchanged.
+        to_windows = lambda p: 'C:' + str(p).removeprefix('/mnt/c').replace('/', '\\')
+        env = {'ACOUSTIC_SOLID_PYTHON': '/mnt/c/aw/solid/Scripts/python.exe', 'ACOUSTIC_TEST_WORK_FRACTION': '0.5', 'PATH': '/bin'}
+        with mock.patch.object(hg, 'WSL', True), mock.patch.object(hg, 'windows_path', to_windows):
+            command, out = hg.host_command(['nice', '-n', '19', '/mnt/c/Unity.exe', '-batchmode', '-projectPath', '/mnt/c/aw/runner'], env)
+            self.assertEqual(hg.host_path(Path('/mnt/c/aw/out')), 'C:\\aw\\out')
+        self.assertEqual(command, ['/mnt/c/Unity.exe', '-batchmode', '-projectPath', 'C:\\aw\\runner'])
+        self.assertEqual(sorted(out['WSLENV'].split(':')), ['ACOUSTIC_SOLID_PYTHON/p', 'ACOUSTIC_TEST_WORK_FRACTION'])
+
     def test_gpu_gate_hands_the_job_to_the_gate_once(self):
         # Like the real gate: take its flags, run the job with the gate's own marker. The job must run, not enter the
         # gate again, and only a timing run passes a flag (--alone): other jobs run at the size the gate measured.

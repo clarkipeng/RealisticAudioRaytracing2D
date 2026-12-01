@@ -118,6 +118,8 @@ def smoke(extra=(), windowed=False, scenes=(), shots=False, development=False, c
                *(['-screen-fullscreen', '0', '-pathLiveCapture', '-pathLiveCaptureFps', '60'] if capture else []),
                '-logFile', str(out / 'player.log'), '-liveTrace', str(out / 'pipeline.csv'),
                *(['-pathLiveScenes', ','.join(scenes)] if scenes else []), *(['-pathLiveShots'] if shots else []), *extra]
+    if windowed and hg.WSL:
+        raise SystemExit('--windowed needs the Mac (open, lsappinfo); on the PC the player runs headless.')
     if windowed:
         # A window, so that the scene is drawn and the profiler's GPU timings can be read: launched hidden and not
         # activated (open -g -j). The front application is watched throughout; if the player ever became frontmost it

@@ -136,7 +136,7 @@ class _Windows:
         script = WINDOWS_WORK / 'heavy_guard.ps1'
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(_SERVER)
-        windows_script = subprocess.run(['wslpath', '-w', str(script)], capture_output=True, text=True, check=True).stdout.strip()
+        windows_script = windows_path(script)
         self.process = subprocess.Popen([_POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
                                          '-File', windows_script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         text=True, bufsize=1, start_new_session=True)
@@ -210,6 +210,16 @@ def job_tree(process, command):
     return ProcessTree(process.pid)
 
 
+def windows_path(path):
+    """The Windows spelling of a POSIX path (wslpath -w)."""
+    return subprocess.run(['wslpath', '-w', str(path)], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def host_path(path):
+    """`path` as the job on this machine reads it: Windows spelling on the PC (for paths written into a job's files), else as is."""
+    return windows_path(path) if WSL else str(path)
+
+
 def host_command(command, env):
     """`command` and `env` for this machine: on the PC, POSIX paths become Windows paths (wslpath -w) and the
     environment's ACOUSTIC_, HEAVY_ and UNITY_ variables are passed through to Windows (WSLENV). Elsewhere, unchanged."""
@@ -218,10 +228,9 @@ def host_command(command, env):
     if not WSL or not command[0].endswith('.exe'):
         return command, env
     def native(a):   # Unity's options start with '-', so an argument starting with '/' is a path
-        if a.startswith('/'):
-            return subprocess.run(['wslpath', '-w', a], capture_output=True, text=True, check=True).stdout.strip()
-        return a
-    passed = [k for k in env if k.startswith(('ACOUSTIC_', 'HEAVY_', 'UNITY_'))]
+        return windows_path(a) if a.startswith('/') else a
+    # A variable holding a POSIX path (ACOUSTIC_SOLID_PYTHON) is passed with /p, which WSL translates to a Windows path.
+    passed = [k + ('/p' if env[k].startswith('/') else '') for k in env if k.startswith(('ACOUSTIC_', 'HEAVY_', 'UNITY_'))]
     return [command[0]] + [native(a) for a in command[1:]], dict(env, WSLENV=':'.join(filter(None, [env.get('WSLENV', '')] + passed)))
 
 

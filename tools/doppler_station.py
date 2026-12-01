@@ -22,6 +22,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+import heavy_guard as hg  # noqa: E402
 import method_runs as mr  # noqa: E402
 
 WORK = ROOT / '.context/doppler'
@@ -42,7 +43,7 @@ def render(take, tag=''):
         name += tag
         output = WORK / name
         shutil.rmtree(output, ignore_errors=True)
-        job = dict(take=str(Path(take).resolve()), output=str(output), shader='Assets/Resources/Acoustics/PathMethod.compute', settings=settings, workFraction=.5)
+        job = dict(take=hg.host_path(Path(take).resolve()), output=hg.host_path(output), shader='Assets/Resources/Acoustics/PathMethod.compute', settings=settings, workFraction=.5)
         path = WORK / f'{name}.job.json'
         path.write_text(json.dumps(job, indent=1) + '\n')
         logs, resources = mr.launch(name, ['-executeMethod', 'TakeBatch.Render', '-takeJob', str(path)])
