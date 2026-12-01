@@ -73,7 +73,9 @@ float PathStep, PathLaunchScale;
 // at least one specular reflection scores at the listener with a normalised Gaussian kernel of its distance rho
 // from the listener (the ray's unfolded line against the listener image), K(rho) = 2 / (pi w^2)
 // exp(-2 rho^2 / w^2), whose width per band is that of the narrowest Gaussian beam that spans the
-// unfolded path length Lu: w^2 = lambda Lu / pi (waist sqrt(lambda Lu / 2 pi) at mid-path). The first
+// unfolded path length L from the chain's origin to the ray's closest approach to the listener image:
+// w^2 = lambda L / pi (waist sqrt(lambda L / 2 pi) at mid-path). L is the closest approach's, not the
+// image's distance sqrt(L^2 + rho^2): a width that grows with rho made the kernel integrate to 1.036 at 125 Hz. The first
 // segment after a source, a scattering point or an edge is not scored: the exact direct sound and the
 // next-event connections count it.
 // The listener's clearance R (distance to the nearest surface, from 256 rays; PathClearance, once per
@@ -1022,7 +1024,7 @@ void TracePath(uint index)
             // chain (one listener image) is scored once, by its own segment, whether or not the closest approach
             // falls inside the segment (persistent: in the update during which the ray passes the closest point,
             // or at the segment's end); the listener must be in front of the latest plane and visible from the
-            // segment. Width and time use the unfolded distance from the chain's origin to the listener image.
+            // segment. The width uses the unfolded distance to the closest approach, the time the listener image's.
             scored = true;
             float3 offset = L - p - d * along;
             float rho2 = dot(offset, offset), lc = chain.travelled + along;
