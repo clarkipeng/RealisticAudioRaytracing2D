@@ -26,7 +26,7 @@ The Mac was paging (7.8 GB of swap), so memory pressure may be the cause rather 
 Run the smoke on the PC first; if it fails there too, suspect part 58 (the spectral hops in batches of four, about 80 MB of new buffers), then part 56 (every pair in one dispatch).
 The editor tests for parts 56–58 pass; only the player is untested.
 
-The tools assume macOS (Metal, `.app` builds, `.context/fdtd-teacher/venv/bin/python`, `ioreg` for GPU load) and need porting to Windows and D3D12.
+The tools assumed macOS (Metal, `.app` builds, `.context/fdtd-teacher/venv/bin/python`, `ioreg` for GPU load); the Unity runner, the solid-bake Python and path conversion now run on Windows and D3D12, and the gate replaced the GPU-load reading.
 
 ## The road to 100,000 rays
 

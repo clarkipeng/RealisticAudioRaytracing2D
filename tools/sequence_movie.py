@@ -246,8 +246,8 @@ class SoundMap:
         self.map = json.loads((capture / 'map.json').read_text())
         self.size = 330
         self.background = ImageEnhance.Brightness(Image.open(capture / 'map.png').convert('RGBA')).enhance(.86).resize((330, 330))
-        font = next((p for p in ['/System/Library/Fonts/Supplemental/Arial.ttf',
-                                '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'] if Path(p).exists()), None)
+        font = next((p for p in ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+                                '/System/Library/Fonts/Supplemental/Arial.ttf'] if Path(p).exists()), None)
         self.font = ImageFont.truetype(font, 17) if font else ImageFont.load_default(size=17)
         self.small = ImageFont.truetype(font, 13) if font else ImageFont.load_default(size=13)
         self.title = ImageFont.truetype(font, 20) if font else ImageFont.load_default(size=20)

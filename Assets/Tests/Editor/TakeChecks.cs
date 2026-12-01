@@ -368,6 +368,9 @@ public partial class TakeChecks
         }
         finally
         {
+            // Edit mode never calls OnDestroy, so the live take's drained output capture would keep its files open
+            // (Windows refuses to delete them in TearDown); ending the stream is what a play-mode shutdown does.
+            if(host.TryGetComponent<AudioManager>(out var audio))audio.StopPcmStream();
             UnityEngine.Object.DestroyImmediate(host); UnityEngine.Object.DestroyImmediate(a); UnityEngine.Object.DestroyImmediate(b);
             UnityEngine.Object.DestroyImmediate(listener); UnityEngine.Object.DestroyImmediate(clip);
         }

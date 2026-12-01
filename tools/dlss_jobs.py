@@ -39,7 +39,9 @@ GRAPHICS = '-force-d3d12' if hg.WSL else '-force-metal'
 # The path walk's megakernel takes FXC (D3D) or Metal's compiler past Unity's default 10-minute timeout per variant;
 # every Unity this process launches inherits the longer one.
 os.environ.setdefault('UNITY_SHADER_COMPILER_TASK_TIMEOUT_MINUTES', '60')
-SOLID_PYTHON = ROOT / '.context/solid-python/bin/python'
+# The solid-bake backend runs inside Unity, so on the PC it is a Windows venv (made by uv.exe; a Linux venv cannot run there).
+SOLID_VENV = hg.WINDOWS_WORK / 'solid-python' if hg.WSL else ROOT / '.context/solid-python'
+SOLID_PYTHON = SOLID_VENV / ('Scripts/python.exe' if hg.WSL else 'bin/python')
 GIB = 1024 ** 3
 SYNCED = ['Assets/Scripts', 'Assets/Shaders', 'Assets/Resources/Acoustics', 'Assets/Tests/Editor', 'Assets/Editor', 'tools']
 RUNNER_OWN = ['Library', 'Temp', 'Logs', 'UserSettings', 'obj', 'Builds', '.context', '.git', '.vs']   # never mirrored
@@ -197,6 +199,18 @@ def keep_awake(process):
 
 # ---------------------------------------------------------------- Unity runner
 
+def ensure_solid_python():
+    """Create the solid-bake venv (tools/solid-boundary-requirements.txt) when it is missing."""
+    if SOLID_PYTHON.exists():
+        return
+    uv = str(hg.WINDOWS_WORK.parents[1] / '.local/bin/uv.exe') if hg.WSL else 'uv'   # Windows' uv is not on WSL's PATH
+    native = hg.windows_path if hg.WSL else str
+    env = dict(os.environ, UV_LINK_MODE='hardlink')
+    subprocess.run([uv, 'venv', '--python', '3.12', native(SOLID_VENV)], check=True, env=env)
+    subprocess.run([uv, 'pip', 'install', '--python', native(SOLID_PYTHON), '-r', native(ROOT / 'tools/solid-boundary-requirements.txt')],
+                   check=True, env=env)
+
+
 def sync_runner(runner):
     """Mirror the project into the isolated runner (everything but Unity's caches, builds and .context; files deleted
     here are deleted there), clear a lockfile no running editor holds, and return the provenance: the hashes of the
@@ -206,7 +220,7 @@ def sync_runner(runner):
     lock = runner / 'Temp/UnityLockfile'
     if lock.exists():
         if hg.WSL:
-            native = subprocess.run(['wslpath', '-w', str(runner)], capture_output=True, text=True).stdout.strip()
+            native = hg.windows_path(runner)
             held = any(row[4] for row in hg.windows().snapshot(native)['p'])
         else:
             held = str(runner) in subprocess.run(['ps', '-A', '-o', 'command='], capture_output=True, text=True).stdout
@@ -219,6 +233,7 @@ def sync_runner(runner):
         (runner / 'Library').parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(['cp', '-a', str(seed), str(runner / 'Library')], check=True)
     runner.mkdir(parents=True, exist_ok=True)
+    ensure_solid_python()
     subprocess.run(['rsync', '-a', '--delete', *[f'--exclude=/{d}/' for d in RUNNER_OWN], '--exclude=__pycache__/',
                     f'{ROOT}/', f'{runner}/'], check=True)
     return {str(f.relative_to(ROOT)): sha256(f) for folder in SYNCED for f in sorted((ROOT / folder).rglob('*'))
