@@ -1027,7 +1027,7 @@ void TracePath(uint index)
             float3 offset = L - p - d * along;
             float rho2 = dot(offset, offset), lc = chain.travelled + along;
             float lu = sqrt(max(lc * lc + rho2, RayEpsilon * RayEpsilon));
-            float lambda0 = SpeedOfSound / MethodBandHz(0), w20 = lambda0 * lu / RayPi, clearance = asfloat(PATH_CLEARANCE_READ[PathEndsAt(0)]);
+            float lambda0 = SpeedOfSound / MethodBandHz(0), w20 = lambda0 * max(lc, RayEpsilon) / RayPi, clearance = asfloat(PATH_CLEARANCE_READ[PathEndsAt(0)]);
             // A point of the segment nearest the listener, kept 4 RayEpsilon (perpendicular) off the walls at both
             // ends, so that the visibility test cannot start inside a wall's tolerance and see through it.
             float startInset = max(0, 4 * RayEpsilon / max(abs(dot(d, plane.xyz)), 1e-3) - sinceStart);
