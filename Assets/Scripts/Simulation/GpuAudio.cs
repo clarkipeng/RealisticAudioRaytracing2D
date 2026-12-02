@@ -156,23 +156,24 @@ internal sealed partial class GpuAudio : IDisposable
     void Clock(string name,long sample)=>commands.SetComputeIntParams(shader,name,unchecked((int)sample),unchecked((int)(sample>>32)));
     // Measurement (MeasurePathLiveBudget async=1): the synthesis on the background compute queue. It waits for the graphics queue's
     // work so far (the tracer), and the readback waits for it.
-    internal bool AsyncCompute{get=>asyncCompute;set{asyncCompute=value;if(value)commands.SetExecutionFlags(CommandBufferExecutionFlags.AsyncCompute);}}bool asyncCompute;
+    internal bool AsyncCompute{get=>asyncCompute;set{asyncCompute=value;Reset(commands);}}bool asyncCompute;
     CommandBuffer gateCommands,doneCommands;GraphicsFence synthesisDone;bool synthesisDoneValid;
-    static CommandBuffer NewAsync(string name){var c=new CommandBuffer{name=name};c.SetExecutionFlags(CommandBufferExecutionFlags.AsyncCompute);return c;}
+    // Clear resets a buffer's execution flags, so every refill starts by setting them again.
+    void Reset(CommandBuffer c){c.Clear();if(asyncCompute)c.SetExecutionFlags(CommandBufferExecutionFlags.AsyncCompute);}
     void Submit()
     {
         if(AsyncCompute)
         {
-            gateCommands??=NewAsync("Acoustics GPU audio gate");doneCommands??=NewAsync("Acoustics GPU audio done");
+            gateCommands??=new CommandBuffer{name="Acoustics GPU audio gate"};doneCommands??=new CommandBuffer{name="Acoustics GPU audio done"};
             var gate=Graphics.CreateGraphicsFence(GraphicsFenceType.AsyncQueueSynchronisation,SynchronisationStageFlags.ComputeProcessing);
-            gateCommands.Clear();gateCommands.WaitOnAsyncGraphicsFence(gate,SynchronisationStageFlags.ComputeProcessing);
+            Reset(gateCommands);gateCommands.WaitOnAsyncGraphicsFence(gate,SynchronisationStageFlags.ComputeProcessing);
             Graphics.ExecuteCommandBufferAsync(gateCommands,ComputeQueueType.Background);
             Graphics.ExecuteCommandBufferAsync(commands,ComputeQueueType.Background);
-            doneCommands.Clear();synthesisDone=doneCommands.CreateAsyncGraphicsFence();
+            Reset(doneCommands);synthesisDone=doneCommands.CreateAsyncGraphicsFence();
             Graphics.ExecuteCommandBufferAsync(doneCommands,ComputeQueueType.Background);synthesisDoneValid=true;
         }
         else Graphics.ExecuteCommandBuffer(commands);
-        commands.Clear();
+        Reset(commands);
     }
     void PrepareEars(Hrtf hrtf)
     {
@@ -382,7 +383,7 @@ internal sealed partial class GpuAudio : IDisposable
     {
         if(disposed)return;if(pending && !completed)request.WaitForCompletion();pending=false;disposed=true;
         DisposePath();foreach(var buffer in owned)buffer.Dispose();owned.Clear();
-        commands?.Dispose();
+        commands?.Dispose();gateCommands?.Dispose();doneCommands?.Dispose();
         if(shader!=null){if(Application.isPlaying)UnityEngine.Object.Destroy(shader);else UnityEngine.Object.DestroyImmediate(shader);}
     }
 }
