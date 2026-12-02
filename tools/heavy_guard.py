@@ -29,7 +29,7 @@ from pathlib import Path
 
 GIB = 1024 ** 3
 WSL = 'microsoft' in os.uname().release.lower()
-# The Mac's machine-wide lock. On the PC the lab's gate (~/.agentworld/bin/gpu) is the one scheduler, so no lock is taken there.
+# The Mac's machine-wide lock. On the PC the lab's gate (~/.agentworld/bin/heavy --gpu) is the one scheduler, so no lock is taken there.
 LOCK_PATH = Path.home() / '.cache' / 'heavy-jobs.lock'
 HELD_ENV = 'HEAVY_JOB_LOCK_HELD'          # set for children of a lock holder
 # Percent of memory available: kern.memorystatus_level on the Mac; on the PC the commit headroom over its 32 GB of
@@ -293,12 +293,12 @@ def swap_used():
 
 CRITICAL_REASON = 'Windows commit headroom is critical (under 3%)' if WSL else 'memory pressure is critical'
 QUIET_ENV = 'HEAVY_QUIET'   # set for GPU timing measurements: the gate runs them holding the card alone
-GATE = Path.home() / '.agentworld/bin/gpu'
+GATE = Path.home() / '.agentworld/bin/heavy'
 GATED_ENV = 'HEAVY_GPU_GATED'   # set by gpu_gate before it hands the job to the gate, so the job never re-enters it
 
 
 def gated():
-    """Whether this process runs inside the lab's gate: entered through gpu_gate, or started under `gpu` directly
+    """Whether this process runs inside the lab's gate: entered through gpu_gate, or started under `heavy` directly
     (the gate marks its jobs AGENTWORLD_GATE_JOB; older gates AGENTWORLD_GPU_JOB)."""
     return any(os.environ.get(k) for k in (GATED_ENV, 'AGENTWORLD_GATE_JOB', 'AGENTWORLD_GPU_JOB'))
 
@@ -308,11 +308,13 @@ def gpu_gate():
     other jobs at the size the gate measured for it (no picked size: a guess books memory the job never touches).
     Call it first in a tool's main. The gate is the PC's one scheduler,
     so nothing here waits on other Unitys, GPU load or a lock (see HeavyLock)."""
-    if not WSL or gated() or not GATE.exists() or {'-h', '--help'} & set(sys.argv):
+    if not WSL or gated() or {'-h', '--help'} & set(sys.argv):
         return
+    if not GATE.exists():   # never run ungated on the PC: a renamed gate once let every Unity job skip the queue
+        sys.exit(f'heavy_guard: the lab gate {GATE} is missing, so this GPU job would skip the queue')
     size = ['--alone'] if os.environ.get(QUIET_ENV) else []
     os.environ[GATED_ENV] = '1'
-    os.execv(str(GATE), [str(GATE), *size, sys.executable, *sys.argv])
+    os.execv(str(GATE), [str(GATE), '--gpu', *size, '--', sys.executable, *sys.argv])
 
 
 def start_problem():

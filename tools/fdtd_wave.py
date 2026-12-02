@@ -11,7 +11,7 @@ Scene JSON uses the wave-reference format: `source` [x,y,z], `walls`
 [{center, half}], `points` (flat xyz list), `speedOfSound`.
 
 Install tools/fdtd-requirements.txt in a Python 3.12 venv (uv; Linux or WSL with an NVIDIA GPU) and run
-every job through the lab's GPU gate: `~/.agentworld/bin/gpu --vram 3G --ram 4G <command>`.
+every job through the lab's GPU gate: `~/.agentworld/bin/heavy --gpu <command>`.
 """
 import argparse
 import contextlib
