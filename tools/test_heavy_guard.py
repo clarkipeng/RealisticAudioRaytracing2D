@@ -117,7 +117,13 @@ class HeavyGuardTests(unittest.TestCase):
         job.write_text(code)
         subprocess.run([sys.executable, str(job)], env={**env, hg.QUIET_ENV: '1', 'OUT': str(out)}, capture_output=True, text=True, timeout=30)
         subprocess.run([sys.executable, str(job)], env={**env, 'OUT': str(out)}, capture_output=True, text=True, timeout=30)
-        self.assertEqual(out.read_text().split('\n')[:-1], ['gate --alone', 'job', 'gate', 'job'])
+        self.assertEqual(out.read_text().split('\n')[:-1], ['gate --gpu --alone --', 'job', 'gate --gpu --', 'job'])
+        gate.unlink()   # a missing gate stops the job instead of running it outside the queue
+        missing = subprocess.run([sys.executable, str(job)], env={**env, 'OUT': str(out)}, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn('missing', missing.stderr)
+        self.assertEqual(out.read_text().split('\n')[:-1][-1], 'job')
+        self.assertEqual(len(out.read_text().split('\n')[:-1]), 4)
 
     def test_start_allows_warning_pressure_but_not_critical_or_low_memory(self):
         with mock.patch.object(hg, 'memory_pressure', return_value=hg.WARNING), \
