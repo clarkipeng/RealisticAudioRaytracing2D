@@ -320,7 +320,7 @@ public partial class TakeChecks
             Assert.That(modes,Is.Not.Null,"the default bank was baked for the Church's geometry (rebake: tools/room_modes_unity.py church)");
             Assert.That(modes.Applies(manager.takeObjects.Select((b,i)=>SceneToTake.Observe(scene,i,b.transform)).ToArray()),"the doors closed are the bank's baked state");
             scene.geometryHash="other";
-            Assert.That(RoomModes.ForScene(scene,settings,48000,6*48000),Is.Null,"another geometry falls back to no modes");
+            Assert.Throws<InvalidDataException>(()=>RoomModes.ForScene(scene,settings,48000,6*48000),"another geometry is an error, not no modes");
             settings.roomModesBank="none";
             Assert.That(RoomModes.ForScene(scene,settings,48000,6*48000),Is.Null,"none turns the modes off");
         }

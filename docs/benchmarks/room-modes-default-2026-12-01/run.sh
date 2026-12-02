@@ -8,7 +8,7 @@ cd "$(git rev-parse --show-toplevel)"
 here=docs/benchmarks/room-modes-default-2026-12-01; out=.context/room-modes-default; mkdir -p $out
 export HEAVY_QUIET=1 ACOUSTIC_PATH_BUDGET="$1"
 common="population=100000,maximum=100000,iterationCap=16,edgeSlice=4,denoise=1"
-~/.agentworld/bin/gpu --alone bash -c "
+~/.agentworld/bin/heavy --gpu --alone -- bash -c "
   for i in 1 2 3 4 5 6 7 8 9 10; do echo baseline; $here/card.sh; sleep 1; done > $out/run.card 2>&1
   (while :; do $here/card.sh; sleep 10; done) >> $out/run.card 2>&1 & s=\$!
   ACOUSTIC_PATH_BUDGET_ROUNDS=15 ACOUSTIC_PATH_BUDGET_VARIANTS='off:$common,modes=0;on:$common,modes=1' nice -n 10 python3 -u tools/unity_tests.py run TakeChecks.MeasurePathLiveBudget > $out/run.log 2>&1
