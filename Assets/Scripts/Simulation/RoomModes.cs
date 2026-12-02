@@ -241,8 +241,8 @@ internal sealed class RoomModes
         if(binding!=null && binding.poses==null)binding.poses=new Binding.Pose[0];
     }
 
-    // The scene's bank (settings.roomModesBank), or null when off (empty or "none"); a missing bank, or one baked for other
-    // geometry (its sidecar's geometryHash differs from the scene's), throws. A
+    // The scene's bank (settings.roomModesBank), or null when off (empty or "none"); a missing bank or sidecar, a missing
+    // geometry hash (the sidecar's or the scene's), or a bank baked for other geometry throws. A
     // relative path is read from StreamingAssets (how a build ships a bank: StreamingAssets/<file>.roommodes.bytes with its
     // sidecar). Materials: the scene's, by name; a bank material "opening" (faces onto unglazed openings, church_modes.py)
     // loses as an open window, absorption 1. An opening is not a locally reacting wall, so it enters the first-order
@@ -253,9 +253,12 @@ internal sealed class RoomModes
         if(string.IsNullOrEmpty(settings.roomModesBank) || settings.roomModesBank=="none")return null;
         if(scene.dimension!=AcousticTake.Dimension.Spatial3D)throw new InvalidOperationException("Room modes need a 3D scene.");
         string path=Path.IsPathRooted(settings.roomModesBank)?settings.roomModesBank:Path.Combine(Application.streamingAssetsPath,settings.roomModesBank);
-        Binding binding=null;string sidecar=path+".json";
-        if(File.Exists(sidecar))binding=JsonUtility.FromJson<Binding>(File.ReadAllText(sidecar));
-        if(binding!=null && !string.IsNullOrEmpty(binding.geometryHash) && !string.IsNullOrEmpty(scene.geometryHash) && binding.geometryHash!=scene.geometryHash)
+        string sidecar=path+".json";
+        if(!File.Exists(sidecar))throw new FileNotFoundException($"The room mode bank {path} has no sidecar {sidecar} (its geometry hash and baked poses).");
+        var binding=JsonUtility.FromJson<Binding>(File.ReadAllText(sidecar));
+        if(string.IsNullOrEmpty(binding.geometryHash))throw new InvalidDataException($"The sidecar {sidecar} has no geometryHash.");
+        if(string.IsNullOrEmpty(scene.geometryHash))throw new InvalidDataException("The scene has no geometryHash to check the room mode bank against.");
+        if(binding.geometryHash!=scene.geometryHash)
             throw new InvalidDataException($"The room mode bank {path} was baked for geometry {binding.geometryHash}, the scene's is {scene.geometryHash}.");
         var bank=RoomModeBank.Load(path);
         var admittance=new double[bank.Materials.Length][];

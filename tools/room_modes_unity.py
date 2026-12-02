@@ -35,11 +35,17 @@ def export(bank_dir, out):
     return out
 
 
+def sidecar(out, scene_id):
+    """A suite room's bank is keyed by its scene id (a bare scene has no geometry file) and has no baked poses."""
+    Path(f'{out}.json').write_text(json.dumps(dict(geometryHash=scene_id, poses=[])) + '\n')
+
+
 def reference(scene_id, seed=0, hmax=0.125, budget='r02048'):
     root = mc.DEFAULT_ROOT
     scene = json.loads((root / scene_id / 'scene.json').read_text())
     bank_dir = WORK / f'bank-{scene_id}-{hmax:g}'
     bytes_path = export(bank_dir, WORK / f'{scene_id}.roommodes.bytes')
+    sidecar(bytes_path, scene_id)
     bank = rm.load_bank(bank_dir)
     a = rm.probe(bank, np.vstack([scene['source'], np.asarray(scene['points'], float).reshape(-1, 3)]))
     k, S, a_s, a_r = bank['k'], bank['surface'], a[0], a[1:]

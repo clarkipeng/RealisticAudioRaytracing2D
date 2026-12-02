@@ -223,7 +223,7 @@ public partial class TakeChecks
             }
             else
             {
-                scene=Scene();state=States();
+                scene=Scene();state=States();scene.geometryHash=spec.sceneId;
                 scene.materials=new AcousticTake.MaterialDefinition[spec.materialNames.Length];
                 for(int m=0;m<scene.materials.Length;m++)
                 {
@@ -279,6 +279,7 @@ public partial class TakeChecks
         for(int i=0;i<=2*fmax*L[0]/343;i++)for(int j=0;j<=2*fmax*L[1]/343;j++)for(int k=0;k<=2*fmax*L[2]/343;k++)
         {double kk=Math.PI*Math.Sqrt(i*i/(L[0]*L[0])+j*j/(L[1]*L[1])+k*k/(L[2]*L[2]));if(kk<=kmax)modes.Add((i,j,k,kk));}
         using var w=new BinaryWriter(File.Create(path));
+        File.WriteAllText(path+".json","{\"geometryHash\":\"box\",\"poses\":[]}");
         w.Write(new[]{'R','M','B','1'});w.Write(1);w.Write(nx);w.Write(ny);w.Write(nz);
         foreach(var e in edges)foreach(float v in e)w.Write(v);
         foreach(short s in solid)w.Write(s);
@@ -321,6 +322,15 @@ public partial class TakeChecks
             Assert.That(modes.Applies(manager.takeObjects.Select((b,i)=>SceneToTake.Observe(scene,i,b.transform)).ToArray()),"the doors closed are the bank's baked state");
             scene.geometryHash="other";
             Assert.Throws<InvalidDataException>(()=>RoomModes.ForScene(scene,settings,48000,6*48000),"another geometry is an error, not no modes");
+            scene.geometryHash="";
+            Assert.Throws<InvalidDataException>(()=>RoomModes.ForScene(scene,settings,48000,6*48000),"a scene without a geometry hash is an error");
+            scene.geometryHash=AcousticTake.Writer.GeometryHash(geometry);
+            File.WriteAllText(Path.Combine(directory,"nosidecar.roommodes.bytes"),"RMB1");
+            settings.roomModesBank=Path.Combine(directory,"nosidecar.roommodes.bytes");
+            Assert.Throws<FileNotFoundException>(()=>RoomModes.ForScene(scene,settings,48000,6*48000),"a bank without a sidecar is an error");
+            File.WriteAllText(settings.roomModesBank+".json","{}");
+            Assert.Throws<InvalidDataException>(()=>RoomModes.ForScene(scene,settings,48000,6*48000),"a sidecar without a geometry hash is an error");
+            settings.roomModesBank=PathLive.ChurchRoomModes;
             settings.roomModesBank="none";
             Assert.That(RoomModes.ForScene(scene,settings,48000,6*48000),Is.Null,"none turns the modes off");
         }
