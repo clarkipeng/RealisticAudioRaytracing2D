@@ -207,7 +207,7 @@ def stalls(path):
         ms, cpu = float(row['ms']), float(row.get('mainThreadCpuMs') or 'nan')
         kind = ('computing' if cpu > .5 * ms else 'paging' if int(row.get('majorFaults') or 0) > 0 else 'blocked') if cpu == cpu else '?'
         print(f"stall {row['seconds']} s, frame {row['frame']}: {row['system']} {ms:.0f} ms, {kind} (main thread CPU {cpu:.0f} ms, "
-              f"{row.get('majorFaults')} page-ins, {row.get('involuntarySwitches')} preemptions)")
+              f"{row.get('majorFaults')} page-ins, {row.get('involuntarySwitches')} preemptions, {row.get('collections')} GCs), inside: {row.get('inside') or 'none of our spans'}")
 
 
 if __name__ == '__main__':
