@@ -345,7 +345,7 @@ public partial class TakeChecks
     {
         const int rate=8000,size=256;
         string bank=WriteBoxBank(Path.Combine(directory,"box.roommodes.bytes"),new Vector3(-1,.5f,-.5f),new Vector3(6,2.5f,2.5f),.25,360);
-        var scene=Scene();scene.materials=new[]{Wall(.3f)};var state=States();
+        var scene=Scene();scene.geometryHash="box";scene.materials=new[]{Wall(.3f)};var state=States();
         state[0].position=new Vector3(0,2,0);state[1].position=new Vector3(3.3f,1.4f,1.1f);
         var settings=ControlSettings(TakeRender.Method.Path,64,2f);settings.roomModesBank=bank;settings.listenerOutput=TakeRender.ListenerOutput.Mono;
         settings.responseStepSamples=size;settings.fftSize=size;settings.spectralHop=size/4;
@@ -383,7 +383,7 @@ public partial class TakeChecks
     {
         RequireGpu();const int rate=8000,size=256;
         string bank=WriteBoxBank(Path.Combine(directory,"box.roommodes.bytes"),new Vector3(-1,.5f,-.5f),new Vector3(6,2.5f,2.5f),.25,360);
-        var scene=Scene();scene.materials=new[]{Wall(.3f)};var state=States();
+        var scene=Scene();scene.geometryHash="box";scene.materials=new[]{Wall(.3f)};var state=States();
         state[0].position=new Vector3(0,2,0);state[1].position=new Vector3(3.3f,1.4f,1.1f);
         var settings=ControlSettings(TakeRender.Method.Path,64,.25f);settings.roomModesBank=bank;settings.transport=TakeRender.Transport.Raytraced;
         settings.responseStepSamples=size;settings.fftSize=size;settings.spectralHop=size/4;
@@ -411,7 +411,7 @@ public partial class TakeChecks
         var shader=RequireGpu();
         const int rate=8000,size=256;
         string bank=WriteBoxBank(Path.Combine(directory,"box.roommodes.bytes"),new Vector3(-1,.5f,-.5f),new Vector3(6,2.5f,2.5f),.25,360);
-        var scene=Scene(2);scene.listeners=new[]{1};scene.materials=new[]{RigidControl(),Wall(.3f)};
+        var scene=Scene(2);scene.geometryHash="box";scene.listeners=new[]{1};scene.materials=new[]{RigidControl(),Wall(.3f)};
         var a=new Vector3(-20,0,-20);var b=new Vector3(20,0,-20);var c=new Vector3(20,0,20);var d=new Vector3(-20,0,20);
         var geometry=new[]{new AcousticTake.Primitive{objectIndex=2,a=a,b=c,c=b},new AcousticTake.Primitive{objectIndex=2,a=a,b=d,c=c}};
         scene.objects[2].primitiveCount=geometry.Length;
