@@ -93,7 +93,7 @@ public class RaytraceControlPanel : MonoBehaviour
         Label(panel, "Path method: persistent rays, a learned denoiser and a GPU reverb, live.", 13, 0).color = Muted;
         Label(panel, "SCENES", 12, 26).color = Muted;
         var buttons = new List<Button>();
-        foreach (var (title, path) in PathLive.Scenes)
+        foreach (var (title, path, _) in PathLive.Scenes)
         {
             bool here = path == session.gameObject.scene.path;
             Button button = null;
