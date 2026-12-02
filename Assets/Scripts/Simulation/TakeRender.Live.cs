@@ -219,7 +219,7 @@ public static partial class TakeRender
             {
                 batchDiagnostics=gpuAudio==null || ResponseApplied!=null;
                 long start=Stopwatch.GetTimestamp();solver.BeginSolve(batchStates,batchCount,batchDiagnostics);
-                double elapsed=Elapsed(start);SolveSeconds+=elapsed;MaximumSolveSeconds=Math.Max(MaximumSolveSeconds,elapsed);
+                double elapsed=Elapsed(start);LiveTrace.End("BeginSolve",start);SolveSeconds+=elapsed;MaximumSolveSeconds=Math.Max(MaximumSolveSeconds,elapsed);
             }
             batchActive=true;batchReady=batchCount==0;audioQueued=audioReady=false;
         }
@@ -234,7 +234,7 @@ public static partial class TakeRender
             if(gpuAudio!=null)gpuAudio.SetResponse(sample,cut>=0 && cuts[cut]>previousResponse,solver.RayBuffer,index*solver.RayPathsPerFrame,scene,evaluated,anchor,headStates,solver.Late(index));
             else mixer.SetResponse(sample,paths,evaluated,cut>=0 && cuts[cut]>previousResponse,solver.RayPaths,index*solver.RayPathsPerFrame,anchor,headStates,solver.Late(index));
             previousResponse=anchor;
-            double elapsed=Elapsed(start);AudioSeconds+=elapsed;ResponsePreparationSeconds+=elapsed;
+            double elapsed=Elapsed(start);LiveTrace.End("SetResponse",start);AudioSeconds+=elapsed;ResponsePreparationSeconds+=elapsed;
             ResponseCount++;
             if(gpuAudio==null)ResponseApplied?.Invoke(sample+lead,queue==null?-1:queue.ReadSample,paths);
         }
@@ -269,7 +269,7 @@ public static partial class TakeRender
                 {
                     if(!audioQueued)
                     {
-                        audioFirst=Cursor;gpuAudio.PrepareInput(gpuAudio.InputEnd(batchEnd));
+                        audioFirst=Cursor;long preparing=Stopwatch.GetTimestamp();gpuAudio.PrepareInput(gpuAudio.InputEnd(batchEnd));LiveTrace.End("PrepareInput",preparing);
                         // Transport and DSP stay ordered on the GPU; diagnostic
                         // readback is not a prerequisite for submitting audio.
                         // Submit every known interval together. A readback per observation
@@ -278,9 +278,9 @@ public static partial class TakeRender
                         {
                             if(sample%settings.responseStepSamples==0)ApplyResponse(sample);
                             int length=(int)Math.Min(batchEnd-sample,settings.responseStepSamples-sample%settings.responseStepSamples);
-                            long start=Stopwatch.GetTimestamp();gpuAudio.QueueRender(sample,length);AudioSeconds+=Elapsed(start);sample+=length;
+                            long start=Stopwatch.GetTimestamp();gpuAudio.QueueRender(sample,length);LiveTrace.End("QueueRender",start);AudioSeconds+=Elapsed(start);sample+=length;
                         }
-                        gpuAudio.BeginReadback();audioQueued=true;dispatchedAt=Stopwatch.GetTimestamp();
+                        long reading=Stopwatch.GetTimestamp();gpuAudio.BeginReadback();LiveTrace.End("BeginReadback",reading);audioQueued=true;dispatchedAt=Stopwatch.GetTimestamp();
                         trace?.Add(LiveTrace.Kind.Dispatch,Cursor,queue,pending,batchFirst,batchEnd,batchCount,Elapsed(preparedAt)*1000);
                     }
                     long completion=Stopwatch.GetTimestamp();audioReady=gpuAudio.TryComplete(gpuBlock,wait);AudioSeconds+=Elapsed(completion);LiveTrace.End(wait?"TryComplete(wait)":"TryComplete",completion);
