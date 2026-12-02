@@ -222,8 +222,10 @@ public class AudioManager : MonoBehaviour
     {
         if (OutputCapture!=null)
         {
+            long draining=TakeRender.LiveTrace.Begin();
             try { OutputCapture.Drain(); }
             catch { OutputCapture.Abort(); OutputCapture=null; throw; }
+            TakeRender.LiveTrace.End("OutputCapture.Drain",draining);
             if (OutputCapture.Closed)
             {
                 LastOutputCapture=OutputCapture.Metadata;

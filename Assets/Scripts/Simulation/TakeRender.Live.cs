@@ -283,7 +283,7 @@ public static partial class TakeRender
                         gpuAudio.BeginReadback();audioQueued=true;dispatchedAt=Stopwatch.GetTimestamp();
                         trace?.Add(LiveTrace.Kind.Dispatch,Cursor,queue,pending,batchFirst,batchEnd,batchCount,Elapsed(preparedAt)*1000);
                     }
-                    long completion=Stopwatch.GetTimestamp();audioReady=gpuAudio.TryComplete(gpuBlock,wait);AudioSeconds+=Elapsed(completion);
+                    long completion=Stopwatch.GetTimestamp();audioReady=gpuAudio.TryComplete(gpuBlock,wait);AudioSeconds+=Elapsed(completion);LiveTrace.End(wait?"TryComplete(wait)":"TryComplete",completion);
                     if(!audioReady)return false;
                     trace?.Add(LiveTrace.Kind.Ready,Cursor,queue,pending,batchFirst,batchEnd,batchCount,Elapsed(dispatchedAt)*1000);
                 }
@@ -322,9 +322,19 @@ public static partial class TakeRender
         // voluntary context switches (waits) and involuntary ones (preemption by other work), and its garbage collections.
         static readonly List<(string name,long ticks)> marks=new List<(string,long)>(512);
         struct Usage { public double cpu; public long major,voluntary,involuntary; public int gc; }
-        static readonly List<(long ticks,int frame,string name,double ms,Usage used)> stalls=new List<(long,int,string,double,Usage)>();
+        static readonly List<(long ticks,int frame,string name,double ms,Usage used,string inside)> stalls=new List<(long,int,string,double,Usage,string)>();
         static Usage lastUsage;
-        static bool installed,usageAvailable=true;
+        static bool installed,usageAvailable=true;   // (usageAvailable: macOS only)
+#if UNITY_STANDALONE_WIN
+        // Windows: the main thread's CPU time (user + kernel, GetThreadTimes); the process's paging and switches are not read (-1).
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GetCurrentThread();
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool GetThreadTimes(IntPtr thread,out long created,out long exited,out long kernel,out long user);
+        static Usage Now()
+        {
+            if(!GetThreadTimes(GetCurrentThread(),out _,out _,out long kernel,out long user))throw new InvalidOperationException("GetThreadTimes failed.");
+            return new Usage{gc=GC.CollectionCount(0),cpu=(kernel+user)*1e-4,major=-1,voluntary=-1,involuntary=-1};
+        }
+#else
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
         struct TimeSpec { public long seconds,nanoseconds; }
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
@@ -343,6 +353,24 @@ public static partial class TakeRender
             }
             catch(Exception){usageAvailable=false;}   // (not macOS: wall time only)
             return u;
+        }
+#endif
+        // Spans of our own main-thread code (Begin/End around a suspect): one over 5 ms is kept until the next stall check, and a
+        // stall lists the spans that overlapped it, so it names the code that took the time.
+        static readonly List<(string name,long start,long end)> spans=new List<(string,long,long)>();
+        public static long Begin()=>Stopwatch.GetTimestamp();
+        public static void End(string name,long start)
+        {
+            if(!installed)return;
+            long end=Stopwatch.GetTimestamp();
+            if((end-start)*1000.0/Stopwatch.Frequency>=5)spans.Add((name,start,end));
+        }
+        static string Overlapping(long from,long to)
+        {
+            var text=new System.Text.StringBuilder();
+            foreach(var (name,start,end) in spans)
+                if(end>from && start<to)text.Append(text.Length>0?"|":"").Append(FormattableString.Invariant($"{name}:{(end-start)*1000.0/Stopwatch.Frequency:F0}"));
+            return text.ToString();
         }
         static void InstallLoopMarkers()
         {
@@ -371,7 +399,8 @@ public static partial class TakeRender
             long previous=marks.Count>0?marks[marks.Count-1].ticks:frameStart;
             if(previous>0 && (now-previous)*1000.0/Stopwatch.Frequency>40)
                 stalls.Add((now,Time.frameCount,name,(now-previous)*1000.0/Stopwatch.Frequency,new Usage{cpu=usage.cpu-lastUsage.cpu,major=usage.major-lastUsage.major,
-                    voluntary=usage.voluntary-lastUsage.voluntary,involuntary=usage.involuntary-lastUsage.involuntary,gc=usage.gc-lastUsage.gc}));
+                    voluntary=usage.voluntary-lastUsage.voluntary,involuntary=usage.involuntary-lastUsage.involuntary,gc=usage.gc-lastUsage.gc},Overlapping(previous,now)));
+            while(spans.Count>0 && spans[0].end<=now)spans.RemoveAt(0);
             marks.Add((name,now));lastUsage=usage;
             if(last){frameStart=now;marks.Clear();}
         }
@@ -399,8 +428,8 @@ public static partial class TakeRender
                 text.Append(FormattableString.Invariant($"{(r.ticks-origin)/(double)Stopwatch.Frequency:F4},{r.frame},{r.kind},{r.cursor},{r.read},{r.written},{r.pending},{r.first},{r.end},{r.count},{r.ms:F2},{r.gc0},{r.gc2},{r.main:F2},{r.present:F2},{r.render:F2},{r.gpu:F2}\n"));
             }
             System.IO.File.WriteAllText(file,text.ToString());
-            var lines=new System.Text.StringBuilder("seconds,frame,system,ms,mainThreadCpuMs,majorFaults,voluntarySwitches,involuntarySwitches,collections\n");
-            foreach(var (ticks,frame,name,ms,u) in stalls)lines.Append(FormattableString.Invariant($"{(ticks-origin)/(double)Stopwatch.Frequency:F4},{frame},{name},{ms:F1},{u.cpu:F1},{u.major},{u.voluntary},{u.involuntary},{u.gc}\n"));
+            var lines=new System.Text.StringBuilder("seconds,frame,system,ms,mainThreadCpuMs,majorFaults,voluntarySwitches,involuntarySwitches,collections,inside\n");
+            foreach(var (ticks,frame,name,ms,u,inside) in stalls)lines.Append(FormattableString.Invariant($"{(ticks-origin)/(double)Stopwatch.Frequency:F4},{frame},{name},{ms:F1},{u.cpu:F1},{u.major},{u.voluntary},{u.involuntary},{u.gc},{inside}\n"));
             System.IO.File.WriteAllText(file+".stalls",lines.ToString());
         }
     }

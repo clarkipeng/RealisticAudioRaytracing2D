@@ -317,7 +317,9 @@ public sealed class PathLive : MonoBehaviour
         frameMs.Add(Time.unscaledDeltaTime * 1000);
         // The whole frame's GPU time (the scene's rendering and the audio's compute), which release players report
         // through FrameTimingManager (Player Settings: frame timing stats), unlike the profiler's per-sample GPU times.
+        long timing = TakeRender.LiveTrace.Begin();
         FrameTimingManager.CaptureFrameTimings();
+        TakeRender.LiveTrace.End("CaptureFrameTimings", timing);
         frameGpu = FrameTimingManager.GetLatestTimings(1, frameTiming) > 0 ? (float)frameTiming[0].gpuFrameTime : float.NaN;
         if (frameGpu > 0) frameGpuMs.Add(frameGpu);
         if (done > 0)
@@ -337,7 +339,9 @@ public sealed class PathLive : MonoBehaviour
                 $"denoiser {(live.HasPathDenoiser ? live.PathDenoising ? "on" : "off" : "not loaded")}   ·   " +
                 $"frame {Ms(Recent(frameMs))}, GPU {Ms(Recent(frameGpuMs))}   ·   audio underruns {queue?.UnderrunSamples ?? 0}";
         StageTimes = traceMs.Count > 0 ? $"GPU per update: tracer {Ms(Recent(traceMs))}, reverb {Ms(Recent(reverbMs))}, denoiser {Recent(denoiseMs):F2} ms" : "";
+        long reporting = TakeRender.LiveTrace.Begin();
         if (smoke != null) Smoke(queue);
+        TakeRender.LiveTrace.End("PathLive.Smoke", reporting);
     }
 
     static string Ms(float v) => float.IsNaN(v) ? "–" : $"{v:F1} ms";
