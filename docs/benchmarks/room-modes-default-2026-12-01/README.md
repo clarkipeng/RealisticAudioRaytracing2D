@@ -21,7 +21,15 @@ A live scene now carries its geometry hash (`AcousticTake.Writer.GeometryHash`),
 ## Cost
 
 Measured earlier (`docs/benchmarks/bass-and-diffraction-2026-11-22/README.md`): in the Church the modes cost 1.72 ms of GPU kernels plus 0.05 ms of CPU per update, fenced.
-The live 100,000 ray timing, modes on against off (`run.sh`, 120 updates each), is pending: timed runs are paused until the Unity exit hang after `MeasurePathLiveBudget` is fixed.
+The live 100,000 ray timing, modes on against off (`run.sh`, 120 updates each), is pending a clean card: both alone runs shared the GPU with another project's Unity.exe, so their numbers are not used.
+Unity exited 0 and wrote tests.xml in both (1 passed), so the exit hang is not on this branch.
+
+| run id | other Unity.exe on the card | audio median off / on (ms) |
+|---|---|---|
+| 20261202-060119 | pid 38468 from before the run, card 61-70 % | 24.78 / 57.64 |
+| 20261202-061510 | pid 4228 during the run, card 84 % | 5.54 / 9.66 |
+
+The clean 2026-11-30 run had 3.27 ms of audio at 100,000 rays.
 
 ## The organ pedal, modes on against off
 
