@@ -175,7 +175,7 @@ public partial class TakeChecks
         public string name; public GpuAudio gpu; public TransportSolver solver; public AcousticTake.State[] state; public long cursor;
         public readonly System.Collections.Generic.List<double>[] times = {new(), new(), new()};
         public readonly System.Collections.Generic.List<int> populations = new();
-        public PathPopulationBudget budget; public int flags, loadRound = -1, kernelSkip, spectralLimit = -1; public bool fftSingle, profile, merged = true, inline = true, stages, mergedWalk = true;
+        public int sortEvery = 1; public bool pipeline, async; public readonly System.Collections.Generic.List<double> intervals = new(); public long lastStamp; public PathPopulationBudget budget; public int flags, loadRound = -1, kernelSkip, spectralLimit = -1; public bool fftSingle, profile, merged = true, inline = true, stages, mergedWalk = true;
         public readonly System.Collections.Generic.SortedDictionary<string, System.Collections.Generic.List<double>> stageTimes = new();
     }
     [Test, Category("QualityMeasurement"), Timeout(int.MaxValue)]
@@ -185,7 +185,7 @@ public partial class TakeChecks
         if (string.IsNullOrEmpty(file)) Assert.Ignore("Set ACOUSTIC_PATH_BUDGET.");
         string spec = Environment.GetEnvironmentVariable("ACOUSTIC_PATH_BUDGET_VARIANTS") ?? "base:";
         string tracePath = Environment.GetEnvironmentVariable("ACOUSTIC_PATH_BUDGET_TRACE");
-        int rounds = int.Parse(Environment.GetEnvironmentVariable("ACOUSTIC_PATH_BUDGET_ROUNDS") ?? "25"), perRound = 8;
+        int rounds = int.Parse(Environment.GetEnvironmentVariable("ACOUSTIC_PATH_BUDGET_ROUNDS") ?? "25"), perRound = int.Parse(Environment.GetEnvironmentVariable("ACOUSTIC_PATH_BUDGET_PERROUND") ?? "8");
         // The take's window the updates cycle through (ACOUSTIC_PATH_BUDGET_WINDOW: "start,length" in seconds, default 7,8).
         var window = (Environment.GetEnvironmentVariable("ACOUSTIC_PATH_BUDGET_WINDOW") ?? "7,8").Split(',');
         double windowStart = double.Parse(window[0], System.Globalization.CultureInfo.InvariantCulture), windowLength = double.Parse(window[1], System.Globalization.CultureInfo.InvariantCulture);
@@ -239,6 +239,9 @@ public partial class TakeChecks
                         case "mergedWalk": v.mergedWalk = value != 0; break;
                         case "denoisePerPair": perPair = value != 0; break;
                         case "hopBatch": hopBatch = value; break;
+                        case "sortEvery": v.sortEvery = value; break;
+                        case "pipeline": v.pipeline = value != 0; break;
+                        case "async": v.async = value != 0; break;
                         default: throw new ArgumentException("Unknown budget option " + p[0]);
                     }
                 }
@@ -261,6 +264,7 @@ public partial class TakeChecks
                 }
                 v.gpu.PathKernelSkip = v.kernelSkip; v.gpu.PathSpectralGroupLimit = v.spectralLimit; v.gpu.FftSingleStages = v.fftSingle; v.gpu.SkipPathKernels = kernels == 0; v.gpu.PathGroupSpectraOff = spectra == 0; v.gpu.SkipLateConvolution = convolution == 0;
                 v.state = new AcousticTake.State[scene.objects.Length];
+                if (v.async) v.gpu.AsyncCompute = true; v.solver.Method.SortEvery = v.sortEvery;
                 variants.Add(v);
             }
             var pcm = new float[2048];
@@ -296,9 +300,33 @@ public partial class TakeChecks
                 }
                 if (v.budget != null) v.solver.Method.Population = v.budget.Observe(t + a);
                 v.cursor = sample + step;
+                Stamp(v, round, false);
+            }
+            // The wall time between one update's completion and the next's (the same loop, evaluation and calls included), within a
+            // block of updates of one variant; the first of a block has no predecessor.
+            void Stamp(BudgetVariant v, int round, bool first)
+            {
+                long now = Stopwatch.GetTimestamp();
+                if (round >= 0 && !first && v.lastStamp != 0) v.intervals.Add((now - v.lastStamp) * 1000.0 / Stopwatch.Frequency);
+                v.lastStamp = now;
+            }
+            // pipeline=1: update N's synthesis is submitted, then update N+1's trace, then N's readback: the trace overlaps the
+            // synthesis (on the background queue with async=1).
+            void Pipelined(BudgetVariant v, int round, bool first, bool last)
+            {
+                int step = 1024; long sample = v.cursor;
+                void Solve(long at) { take.Evaluate(Math.Min((long)(windowStart * rate) + at % (long)(windowLength * rate), take.Metadata.durationSamples), v.state); v.solver.BeginSolve(v.state, 1, false); }
+                if (first) Solve(sample);
+                v.gpu.SetResponse(sample, sample == 0, v.solver.RayBuffer, 0, scene, v.state, late: v.solver.Late(0));
+                v.gpu.QueueRender(sample, step);
+                v.solver.CompleteAfterGpuAudio();
+                if (!last) Solve(sample + step);
+                v.gpu.BeginReadback(); v.gpu.TryComplete(pcm, true);
+                v.cursor = sample + step;
+                Stamp(v, round, first);
             }
             foreach (var v in variants) for (int u = 0; u < v.solver.Method.WarmUpdates; u++) Update(v, -1);
-            for (int r = 0; r < rounds; r++) foreach (var v in variants) for (int u = 0; u < perRound; u++) Update(v, r);
+            for (int r = 0; r < rounds; r++) foreach (var v in variants) for (int u = 0; u < perRound; u++) { if (v.pipeline) Pipelined(v, r, u == 0, u == perRound - 1); else { if (u == 0) v.lastStamp = 0; Update(v, r); } }
             // The work profile (profile=1, README part 46): after the timed rounds, 16 updates of the walk's counting kernel.
             foreach (var v in variants)
             {
@@ -328,7 +356,8 @@ public partial class TakeChecks
             foreach (var v in variants)
             {
                 var n = v.populations.ToArray(); Array.Sort(n);
-                UnityEngine.Debug.Log($"PATH_BUDGET {v.name}: tracer {Stat(v.times[0])} ms, audio {Stat(v.times[1])} ms, CPU calls {Stat(v.times[2])} ms; " +
+                if (v.intervals.Count > 0) UnityEngine.Debug.Log($"PATH_INTERVAL {v.name}: {v.intervals.Count} updates, wall per update {Stat(v.intervals)} ms");
+                if (v.times[0].Count > 0) UnityEngine.Debug.Log($"PATH_BUDGET {v.name}: tracer {Stat(v.times[0])} ms, audio {Stat(v.times[1])} ms, CPU calls {Stat(v.times[2])} ms; " +
                                       $"{v.times[0].Count} updates, population {n[n.Length / 2]} [{n[n.Length / 10]}-{n[n.Length * 9 / 10]}], in flight {v.solver.Method.RaysInFlight()}, trace-tree rebuilds {v.solver.TraceTreeRebuilds}, overflowed {v.solver.Method.RaysOverflowed()}, load {loadBefore} -> {loadAfter}");
             }
             foreach (var v in variants)

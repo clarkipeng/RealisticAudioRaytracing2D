@@ -522,6 +522,7 @@ internal sealed class MethodTransport : IDisposable
         if (population)
         {
             shader.SetVector("PathSortLow", sortLow); shader.SetVector("PathSortScale", sortScale);
+            shader.SetInt("PathSortOrdered", persistentUpdates / Pairs % SortEvery == 0 ? 1 : 0);
             foreach (int kernel in new[] {sortCountKernel, -1, sortScatterKernel})
             {
                 if (kernel < 0) { shader.Dispatch(sortScanKernel, 1, 1, 1); continue; }
@@ -556,6 +557,9 @@ internal sealed class MethodTransport : IDisposable
     // Measurement, persistent: Dispatch runs one update without flushing (a sequence of moving states, one per
     // Solve) instead of a flush and WarmUpdates updates of which the last is read (a static scene's response).
     public bool PersistentSingleUpdate;
+    // Population control sorts the rays by direction and cell every SortEvery-th update; in between it keeps their order (a stable
+    // compaction: the same rays and copies, so the same response). 1: every update.
+    public int SortEvery = 1;
     // Check hook: every update's new rays reuse the same seed, so after the warm-up the response holds exactly
     // the full solve's rays, cut into updates.
     public bool PersistentRepeatSeed;

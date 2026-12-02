@@ -227,4 +227,37 @@ public partial class TakeChecks
         for (int n = silent; n < silent + 6; n++) Assert.That(outside[n], Is.GreaterThan(.3 * open), $"update {n} hears the opening");
         Assert.That(late / open, Is.EqualTo(1).Within(.1));
     }
+
+    // Sorting the rays only every fourth update (MethodTransport.SortEvery; the other updates compact them in the order they have) changes
+    // only where each ray sits in the pool: each ray carries its own random sequence and the histogram is integer sums, so every update's
+    // histogram and counts are bit for bit those of sorting every update.
+    [Test, Category("GPU"), Category("Methods"), Timeout(900000)]
+    public void SortingEveryFourthUpdateKeepsTheResponseExactly()
+    {
+        ApertureRoom(true, false, ApertureOutside, out var scene, out var geometry, out var state, transmission: .05f, roomScattering: .5f);
+        var output = new uint[2][][]; var counts = new uint[2][][];
+        for (int mode = 0; mode < 2; mode++)
+        {
+            var settings = ControlSettings(TakeRender.Method.Path, 4096, .5f); settings.diffractionFactor = 1;
+            settings.pathPersistent = true; settings.responseStepSamples = 256; settings.pathPopulation = 13000;
+            using var solver = new TransportSolver(scene, geometry, settings, RequireGpu(), sampleRate: 8000);
+            var m = solver.Method; m.PersistentSingleUpdate = true; m.SortEvery = mode == 0 ? 1 : 4;
+            int updates = m.WarmUpdates + 8; output[mode] = new uint[updates][]; counts[mode] = new uint[updates][];
+            for (int n = 0; n < updates; n++)
+            {
+                solver.Solve(state, new TakeRender.DirectPath[1]);
+                output[mode][n] = (uint[])m.Output.Clone(); counts[mode][n] = (uint[])m.Counts.Clone();
+            }
+            AssertNoOverflow(solver);
+        }
+        long sum = 0;
+        for (int n = 0; n < output[0].Length; n++)
+        {
+            Assert.That(output[1][n], Is.EqualTo(output[0][n]), $"update {n}: histogram");
+            Assert.That(counts[1][n], Is.EqualTo(counts[0][n]), $"update {n}: counts");
+            foreach (uint x in output[0][n]) sum += x;
+        }
+        Assert.That(sum, Is.GreaterThan(0));
+        TestContext.WriteLine($"{output[0].Length} updates identical; histogram sum {sum}");
+    }
 }

@@ -598,13 +598,16 @@ uint PathSpread(uint v) // bits of a PathSortBits-bit value two apart (Morton in
 uint PathSortAxis(uint axis) { return PathSortBase + 2 * PathSortKeys + axis * 2 * PathSortFine; }
 // Pass 1, per ray of the scratch pool: its copies, counted under its key (the count before them is its offset) and in
 // the fine bins of its position (the next update's cells).
+uint PathSortOrdered; // 1: the key is the direction and cell; 0: the order the rays have (the key is the ray's place in the pool, in blocks)
 void PathSortCount(uint index)
 {
-    if (index >= min(PathLive[PathWriteCount], PathCapacity)) return;
+    uint live = min(PathLive[PathWriteCount], PathCapacity);
+    if (index >= live) return;
     PathRay r = PathRays[PathWriteBase + index];
     float rho; uint rng;
     uint copies = PathCopies(r, rho, rng), key = 0, offset = 0;
-    if (copies > 0 && (PathProfileFlags & 65536) == 0)
+    if (copies > 0 && PathSortOrdered == 0) key = min(PathSortKeys - 1, (uint)(index * (PathSortKeys / (float)live)));
+    else if (copies > 0 && (PathProfileFlags & 65536) == 0)
     {
         uint3 fine = (uint3)clamp(floor((r.position.xyz - PathSortLow.xyz) * PathSortScale.xyz), 0.0, (float)(PathSortFine - 1)), cell = 0;
         [unroll] for (uint axis = 0; axis < 3; axis++)

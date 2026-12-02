@@ -154,7 +154,26 @@ internal sealed partial class GpuAudio : IDisposable
     }
     void Set(string name,int value)=>commands.SetComputeIntParam(shader,name,value);
     void Clock(string name,long sample)=>commands.SetComputeIntParams(shader,name,unchecked((int)sample),unchecked((int)(sample>>32)));
-    void Submit(){Graphics.ExecuteCommandBuffer(commands);commands.Clear();}
+    // Measurement (MeasurePathLiveBudget async=1): the synthesis on the background compute queue. It waits for the graphics queue's
+    // work so far (the tracer), and the readback waits for it.
+    internal bool AsyncCompute{get=>asyncCompute;set{asyncCompute=value;if(value)commands.SetExecutionFlags(CommandBufferExecutionFlags.AsyncCompute);}}bool asyncCompute;
+    CommandBuffer gateCommands,doneCommands;GraphicsFence synthesisDone;bool synthesisDoneValid;
+    static CommandBuffer NewAsync(string name){var c=new CommandBuffer{name=name};c.SetExecutionFlags(CommandBufferExecutionFlags.AsyncCompute);return c;}
+    void Submit()
+    {
+        if(AsyncCompute)
+        {
+            gateCommands??=NewAsync("Acoustics GPU audio gate");doneCommands??=NewAsync("Acoustics GPU audio done");
+            var gate=Graphics.CreateGraphicsFence(GraphicsFenceType.AsyncQueueSynchronisation,SynchronisationStageFlags.ComputeProcessing);
+            gateCommands.Clear();gateCommands.WaitOnAsyncGraphicsFence(gate,SynchronisationStageFlags.ComputeProcessing);
+            Graphics.ExecuteCommandBufferAsync(gateCommands,ComputeQueueType.Background);
+            Graphics.ExecuteCommandBufferAsync(commands,ComputeQueueType.Background);
+            doneCommands.Clear();synthesisDone=doneCommands.CreateAsyncGraphicsFence();
+            Graphics.ExecuteCommandBufferAsync(doneCommands,ComputeQueueType.Background);synthesisDoneValid=true;
+        }
+        else Graphics.ExecuteCommandBuffer(commands);
+        commands.Clear();
+    }
     void PrepareEars(Hrtf hrtf)
     {
         int directions=hrtf?.DirectionCount??1;var spectra=Hrtf.Spectra(hrtf,fft);
@@ -320,6 +339,7 @@ internal sealed partial class GpuAudio : IDisposable
     {
         if(disposed || pending || queued==0)throw new InvalidOperationException("No queued GPU audio to read back.");
         requested=queued;queued=0;poseCursor=0;
+        if(synthesisDoneValid){Graphics.WaitOnAsyncGraphicsFence(synthesisDone,SynchronisationStage.VertexProcessing);synthesisDoneValid=false;}
         completed=false;failed=false;int bytes=checked((requested*listeners*channels+Header)*4);ReadbackBytes+=bytes;
         readbackStarted=System.Diagnostics.Stopwatch.GetTimestamp();
         if(SystemInfo.supportsAsyncGPUReadback)request=AsyncGPUReadback.Request(output,bytes,0,completion);
