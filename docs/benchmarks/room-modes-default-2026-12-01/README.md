@@ -21,15 +21,18 @@ A live scene now carries its geometry hash (`AcousticTake.Writer.GeometryHash`),
 ## Cost
 
 Measured earlier (`docs/benchmarks/bass-and-diffraction-2026-11-22/README.md`): in the Church the modes cost 1.72 ms of GPU kernels plus 0.05 ms of CPU per update, fenced.
-The live 100,000 ray timing, modes on against off (`run.sh`, 120 updates each), is pending a clean card: both alone runs shared the GPU with another project's Unity.exe, so their numbers are not used.
-Unity exited 0 and wrote tests.xml in both (1 passed), so the exit hang is not on this branch.
+The live 100,000 ray timing on main (2120bd6), modes off against on, medians over 120 updates each, interleaved (`run.sh`, one gated alone job, run id 20261202-124121):
 
-| run id | other Unity.exe on the card | audio median off / on (ms) |
-|---|---|---|
-| 20261202-060119 | pid 38468 from before the run, card 61-70 % | 24.78 / 57.64 |
-| 20261202-061510 | pid 4228 during the run, card 84 % | 5.54 / 9.66 |
+| per update | modes off | modes on | added |
+|---|---|---|---|
+| tracer | 13.02 ms [12.04-19.22] | 13.22 ms [11.97-19.42] | +0.20 ms |
+| audio | 17.30 ms [5.02-712.02] | 17.00 ms [5.16-753.48] | -0.30 ms (noise) |
+| CPU calls | 0.56 ms [0.42-0.74] | 0.72 ms [0.50-1.05] | +0.16 ms |
 
-The clean 2026-11-30 run had 3.27 ms of audio at 100,000 rays.
+The modes add 0.06 ms in total at the medians (tracer plus audio plus CPU calls), within the run's noise: the audio line moves 0.3 ms the wrong way and ranges over hundreds of ms in both variants.
+The card log shows no other Unity.exe from before the run's start to its end (one Unity.exe, pid 21608, sampled while it ran; the earlier pid 38228 had ended), and Unity exited 0 and wrote tests.xml (1 passed).
+The audio median is 17 ms against 3.27 ms in the clean 2026-11-30 run, in both variants, so something other than Unity loaded the GPU or the machine; neither variant fits the 21.3 ms period, and this run says nothing against the modes.
+Two earlier runs (20261202-060119, 20261202-061510) overlapped another project's Unity.exe and are not used.
 
 ## The organ pedal, modes on against off
 
