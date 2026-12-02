@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -235,7 +236,7 @@ public partial class TakeChecks
             {
                 int P=settings.LatePartition,count=(int)Math.Ceiling(new PathBins(settings).Horizon*rate/P)+1;
                 var modes=RoomModes.ForScene(scene,settings,rate,count*P);
-                Assert.That(modes.Disabled, Is.Null, "the bank applies to its scene");
+                Assert.That(modes, Is.Not.Null, "the bank applies to its scene");
                 Assert.That(modes.Applies(state), "the scene's objects are at the bank's baked poses");
                 var random=new System.Random(7);int sourceObject=scene.sources[0].objectIndex,listenerObject=scene.listeners[0];
                 Vector3 Air(){int g=bank.AirCell[random.Next(bank.Cells)];int z=g%bank.Shape[2],y=g/bank.Shape[2]%bank.Shape[1],x=g/(bank.Shape[1]*bank.Shape[2]);return new Vector3((float)bank.Centres[0][x],(float)bank.Centres[1][y],(float)bank.Centres[2][z]);}
@@ -299,6 +300,32 @@ public partial class TakeChecks
     }
     static AcousticTake.MaterialDefinition Wall(float absorption) =>
         new AcousticTake.MaterialDefinition {name="wall",frequencies=new[]{0f},absorption=new[]{absorption},scattering=new[]{0f},transmission=new[]{0f}};
+
+    // The Church's default (PathLive.roomModesBank) is its shipped bank: a file in StreamingAssets that is a bank (not a Git LFS
+    // pointer), whose sidecar names the Church's geometry as it is now, so the modes load, and apply with the doors closed.
+    [Test, Category("Methods")]
+    public void ChurchDefaultsToItsRoomModes()
+    {
+        var preview=UnityEditor.SceneManagement.EditorSceneManager.OpenPreviewScene("Assets/Scenes/Church.unity");
+        try
+        {
+            var manager=preview.GetRootGameObjects().SelectMany(r=>r.GetComponentsInChildren<RayTraceManager>(true)).Single();
+            var scene=SceneToTake.Compile(manager.takeObjects,manager.takeDimension,manager.takeCurveTolerance,manager.takeDefaultMaterial,
+                manager.takeSources.Select(s=>s.transform).ToArray(),manager.takeSources.Select(s=>s.clip).ToArray(),manager.takeListeners.ToArray(),out var geometry);
+            scene.geometryHash=AcousticTake.Writer.GeometryHash(geometry);
+            var settings=new TakeRender.Settings{roomModesBank=PathLive.ChurchRoomModes,speedOfSound=343,referenceDistance=1,sincRadius=16};
+            string path=Path.Combine(Application.streamingAssetsPath,PathLive.ChurchRoomModes);
+            Assert.That(File.Exists(path),$"the default bank {path} is shipped");
+            var modes=RoomModes.ForScene(scene,settings,48000,6*48000);
+            Assert.That(modes,Is.Not.Null,"the default bank was baked for the Church's geometry (rebake: tools/room_modes_unity.py church)");
+            Assert.That(modes.Applies(manager.takeObjects.Select((b,i)=>SceneToTake.Observe(scene,i,b.transform)).ToArray()),"the doors closed are the bank's baked state");
+            scene.geometryHash="other";
+            Assert.That(RoomModes.ForScene(scene,settings,48000,6*48000),Is.Null,"another geometry falls back to no modes");
+            settings.roomModesBank="none";
+            Assert.That(RoomModes.ForScene(scene,settings,48000,6*48000),Is.Null,"none turns the modes off");
+        }
+        finally {UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(preview);}
+    }
 
     // The CPU reference renders the modal difference dh itself: a static pair in a box bank, an empty histogram (so the
     // reverb is dh alone) and a unit impulse; the rendered response's energy in the bands the modes reach matches

@@ -40,11 +40,12 @@ public sealed class PathLive : MonoBehaviour
     public float horizonSeconds = 6;
     public int leadSamples = 6144;
     public bool denoise = true;
-    // Opt-in: room modes below the Schroeder frequency (RoomModes.cs). A bank file (tools/room_modes_unity.py church
-    // exports the Church's to .context/bass-and-diffraction/church.roommodes.bytes; a build ships it in StreamingAssets
-    // and names it relative to that), with its sidecar keying it to the scene's geometry hash and baked door poses, so in
-    // another scene, or with a door open, it stays off. Command line: -roomModes PATH.
-    public string roomModesBank = "";
+    // Room modes below the Schroeder frequency (RoomModes.cs), on by default: the Church's bank, cut at the crossover's top
+    // (tools/room_modes_unity.py church writes it to StreamingAssets, the .bytes under Git LFS), named relative to
+    // StreamingAssets, with its sidecar keying it to the scene's geometry hash and baked door poses: in another scene, or
+    // with a door open, it stays off. Command line: -roomModes PATH (another bank) or -roomModes none (off).
+    public const string ChurchRoomModes = "church.roommodes.bytes";
+    public string roomModesBank = ChurchRoomModes;
 
     // For the HUD: one line of live figures, and the per-stage GPU times when the player reports them (development only).
     public string Stats { get; private set; } = "";

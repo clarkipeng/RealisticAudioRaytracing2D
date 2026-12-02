@@ -187,7 +187,6 @@ internal sealed class RoomModes
     readonly Binding binding;
     readonly bool[] overdamped;
     double[] probeS,probeR,scratch,h,re,im;
-    public string Disabled {get;private set;}          // why the bank never applies here (a mismatched scene), or null
 
     // The configuration a bank was baked in (sidecar <bank>.json): the scene's geometry hash, and the pose of every
     // object at the bake (e.g. the Church's doors closed, frame 0 of its take). Equal poses are exact: the bank holds a
@@ -208,7 +207,7 @@ internal sealed class RoomModes
         SchroederHz=SchroederFrequency(bank.K,Delta,speed);
         if(!(SchroederHz>0))throw new InvalidDataException("The room mode bank does not reach the Schroeder frequency; bake to a higher fmax.");
         TopHz=bank.TopHz(speed);
-        if(TopHz<SchroederHz*Math.Sqrt(2)*(1-1e-3))throw new InvalidDataException($"The bank ends at {TopHz:F0} Hz, below the crossover's top {SchroederHz*Math.Sqrt(2):F0} Hz.");
+        if(TopHz<SchroederHz*Math.Sqrt(2)*(1-1e-3))throw new InvalidDataException($"The bank ends at {TopHz:F3} Hz, below the crossover's top {SchroederHz*Math.Sqrt(2):F3} Hz.");
         Share=PathShare(SchroederHz);
         // The smallest divisor of the output rate at least four times the top mode (the output rate itself if lower).
         Rate=outputRate;
@@ -242,20 +241,26 @@ internal sealed class RoomModes
         if(binding!=null && binding.poses==null)binding.poses=new Binding.Pose[0];
     }
 
-    // The scene's bank (settings.roomModesBank), or null when off. A relative path is read from StreamingAssets (how a
-    // build ships a bank: StreamingAssets/<file>.roommodes.bytes with its sidecar). Materials: the scene's, by name; a
-    // bank material "opening" (faces onto unglazed openings, church_modes.py) loses as an open window, absorption 1.
-    // An opening is not a locally reacting wall, so it enters the first-order damping through the admittance whose
-    // diffuse-field loss is that absorption: averaged over the modes (c/2) beta S is Sabine's c alpha A / (8 V), so
-    // beta = alpha / 8 = 1/8.
+    // The scene's bank (settings.roomModesBank), or null when off: empty or "none", or baked for another geometry (its
+    // sidecar's geometryHash differs from the scene's: another scene, or this one edited; the bank is then not read). A
+    // relative path is read from StreamingAssets (how a build ships a bank: StreamingAssets/<file>.roommodes.bytes with its
+    // sidecar). Materials: the scene's, by name; a bank material "opening" (faces onto unglazed openings, church_modes.py)
+    // loses as an open window, absorption 1. An opening is not a locally reacting wall, so it enters the first-order
+    // damping through the admittance whose diffuse-field loss is that absorption: averaged over the modes (c/2) beta S is
+    // Sabine's c alpha A / (8 V), so beta = alpha / 8 = 1/8.
     public static RoomModes ForScene(AcousticTake.Scene scene,TakeRender.Settings settings,int rate,int kernelSamples)
     {
-        if(string.IsNullOrEmpty(settings.roomModesBank))return null;
+        if(string.IsNullOrEmpty(settings.roomModesBank) || settings.roomModesBank=="none")return null;
         if(scene.dimension!=AcousticTake.Dimension.Spatial3D)throw new InvalidOperationException("Room modes need a 3D scene.");
         string path=Path.IsPathRooted(settings.roomModesBank)?settings.roomModesBank:Path.Combine(Application.streamingAssetsPath,settings.roomModesBank);
-        var bank=RoomModeBank.Load(path);
         Binding binding=null;string sidecar=path+".json";
         if(File.Exists(sidecar))binding=JsonUtility.FromJson<Binding>(File.ReadAllText(sidecar));
+        if(binding!=null && !string.IsNullOrEmpty(binding.geometryHash) && !string.IsNullOrEmpty(scene.geometryHash) && binding.geometryHash!=scene.geometryHash)
+        {
+            Debug.Log($"room modes off: the bank was baked for geometry {binding.geometryHash}, the scene's is {scene.geometryHash}");
+            return null;
+        }
+        var bank=RoomModeBank.Load(path);
         var admittance=new double[bank.Materials.Length][];
         for(int m=0;m<admittance.Length;m++)
         {
@@ -265,19 +270,12 @@ internal sealed class RoomModes
             else if(name=="opening"){admittance[m]=new double[8];Array.Fill(admittance[m],1.0/8);}
             else throw new InvalidDataException($"Room mode bank material '{name}' is not in the scene.");
         }
-        var modes=new RoomModes(bank,admittance,settings.speedOfSound,settings.referenceDistance,rate,kernelSamples,settings.sincRadius,binding);
-        if(binding!=null && !string.IsNullOrEmpty(binding.geometryHash) && !string.IsNullOrEmpty(scene.geometryHash) && binding.geometryHash!=scene.geometryHash)
-        {
-            modes.Disabled=$"room modes off: the bank was baked for geometry {binding.geometryHash}, the scene's is {scene.geometryHash}";
-            Debug.LogWarning(modes.Disabled);
-        }
-        return modes;
+        return new RoomModes(bank,admittance,settings.speedOfSound,settings.referenceDistance,rate,kernelSamples,settings.sincRadius,binding);
     }
 
     // Whether the bank holds the scene's room now: its configuration's objects at their baked poses.
     public bool Applies(AcousticTake.State[] states)
     {
-        if(Disabled!=null)return false;
         if(binding==null)return true;
         foreach(var p in binding.poses)
         {
