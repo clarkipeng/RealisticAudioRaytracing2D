@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -222,7 +223,7 @@ public partial class TakeChecks
             }
             else
             {
-                scene=Scene();state=States();
+                scene=Scene();state=States();scene.geometryHash=spec.sceneId;
                 scene.materials=new AcousticTake.MaterialDefinition[spec.materialNames.Length];
                 for(int m=0;m<scene.materials.Length;m++)
                 {
@@ -235,7 +236,7 @@ public partial class TakeChecks
             {
                 int P=settings.LatePartition,count=(int)Math.Ceiling(new PathBins(settings).Horizon*rate/P)+1;
                 var modes=RoomModes.ForScene(scene,settings,rate,count*P);
-                Assert.That(modes.Disabled, Is.Null, "the bank applies to its scene");
+                Assert.That(modes, Is.Not.Null, "the bank applies to its scene");
                 Assert.That(modes.Applies(state), "the scene's objects are at the bank's baked poses");
                 var random=new System.Random(7);int sourceObject=scene.sources[0].objectIndex,listenerObject=scene.listeners[0];
                 Vector3 Air(){int g=bank.AirCell[random.Next(bank.Cells)];int z=g%bank.Shape[2],y=g/bank.Shape[2]%bank.Shape[1],x=g/(bank.Shape[1]*bank.Shape[2]);return new Vector3((float)bank.Centres[0][x],(float)bank.Centres[1][y],(float)bank.Centres[2][z]);}
@@ -278,6 +279,7 @@ public partial class TakeChecks
         for(int i=0;i<=2*fmax*L[0]/343;i++)for(int j=0;j<=2*fmax*L[1]/343;j++)for(int k=0;k<=2*fmax*L[2]/343;k++)
         {double kk=Math.PI*Math.Sqrt(i*i/(L[0]*L[0])+j*j/(L[1]*L[1])+k*k/(L[2]*L[2]));if(kk<=kmax)modes.Add((i,j,k,kk));}
         using var w=new BinaryWriter(File.Create(path));
+        File.WriteAllText(path+".json","{\"geometryHash\":\"box\",\"poses\":[]}");
         w.Write(new[]{'R','M','B','1'});w.Write(1);w.Write(nx);w.Write(ny);w.Write(nz);
         foreach(var e in edges)foreach(float v in e)w.Write(v);
         foreach(short s in solid)w.Write(s);
@@ -300,6 +302,41 @@ public partial class TakeChecks
     static AcousticTake.MaterialDefinition Wall(float absorption) =>
         new AcousticTake.MaterialDefinition {name="wall",frequencies=new[]{0f},absorption=new[]{absorption},scattering=new[]{0f},transmission=new[]{0f}};
 
+    // The Church's default (PathLive.roomModesBank) is its shipped bank: a file in StreamingAssets that is a bank (not a Git LFS
+    // pointer), whose sidecar names the Church's geometry as it is now, so the modes load, and apply with the doors closed.
+    [Test, Category("Methods")]
+    public void ChurchDefaultsToItsRoomModes()
+    {
+        var preview=UnityEditor.SceneManagement.EditorSceneManager.OpenPreviewScene("Assets/Scenes/Church.unity");
+        try
+        {
+            var manager=preview.GetRootGameObjects().SelectMany(r=>r.GetComponentsInChildren<RayTraceManager>(true)).Single();
+            var scene=SceneToTake.Compile(manager.takeObjects,manager.takeDimension,manager.takeCurveTolerance,manager.takeDefaultMaterial,
+                manager.takeSources.Select(s=>s.transform).ToArray(),manager.takeSources.Select(s=>s.clip).ToArray(),manager.takeListeners.ToArray(),out var geometry);
+            scene.geometryHash=AcousticTake.Writer.GeometryHash(geometry);
+            var settings=new TakeRender.Settings{roomModesBank=PathLive.ChurchRoomModes,speedOfSound=343,referenceDistance=1,sincRadius=16};
+            string path=Path.Combine(Application.streamingAssetsPath,PathLive.ChurchRoomModes);
+            Assert.That(File.Exists(path),$"the default bank {path} is shipped");
+            var modes=RoomModes.ForScene(scene,settings,48000,6*48000);
+            Assert.That(modes,Is.Not.Null,"the default bank was baked for the Church's geometry (rebake: tools/room_modes_unity.py church)");
+            Assert.That(modes.Applies(manager.takeObjects.Select((b,i)=>SceneToTake.Observe(scene,i,b.transform)).ToArray()),"the doors closed are the bank's baked state");
+            scene.geometryHash="other";
+            Assert.Throws<InvalidDataException>(()=>RoomModes.ForScene(scene,settings,48000,6*48000),"another geometry is an error, not no modes");
+            scene.geometryHash="";
+            Assert.Throws<InvalidDataException>(()=>RoomModes.ForScene(scene,settings,48000,6*48000),"a scene without a geometry hash is an error");
+            scene.geometryHash=AcousticTake.Writer.GeometryHash(geometry);
+            File.WriteAllText(Path.Combine(directory,"nosidecar.roommodes.bytes"),"RMB1");
+            settings.roomModesBank=Path.Combine(directory,"nosidecar.roommodes.bytes");
+            Assert.Throws<FileNotFoundException>(()=>RoomModes.ForScene(scene,settings,48000,6*48000),"a bank without a sidecar is an error");
+            File.WriteAllText(settings.roomModesBank+".json","{}");
+            Assert.Throws<InvalidDataException>(()=>RoomModes.ForScene(scene,settings,48000,6*48000),"a sidecar without a geometry hash is an error");
+            settings.roomModesBank=PathLive.ChurchRoomModes;
+            settings.roomModesBank="none";
+            Assert.That(RoomModes.ForScene(scene,settings,48000,6*48000),Is.Null,"none turns the modes off");
+        }
+        finally {UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(preview);}
+    }
+
     // The CPU reference renders the modal difference dh itself: a static pair in a box bank, an empty histogram (so the
     // reverb is dh alone) and a unit impulse; the rendered response's energy in the bands the modes reach matches
     // W_m (H_modal - H_direct) computed in frequency (the transfer function exactly, on a fine grid).
@@ -308,7 +345,7 @@ public partial class TakeChecks
     {
         const int rate=8000,size=256;
         string bank=WriteBoxBank(Path.Combine(directory,"box.roommodes.bytes"),new Vector3(-1,.5f,-.5f),new Vector3(6,2.5f,2.5f),.25,360);
-        var scene=Scene();scene.materials=new[]{Wall(.3f)};var state=States();
+        var scene=Scene();scene.geometryHash="box";scene.materials=new[]{Wall(.3f)};var state=States();
         state[0].position=new Vector3(0,2,0);state[1].position=new Vector3(3.3f,1.4f,1.1f);
         var settings=ControlSettings(TakeRender.Method.Path,64,2f);settings.roomModesBank=bank;settings.listenerOutput=TakeRender.ListenerOutput.Mono;
         settings.responseStepSamples=size;settings.fftSize=size;settings.spectralHop=size/4;
@@ -346,7 +383,7 @@ public partial class TakeChecks
     {
         RequireGpu();const int rate=8000,size=256;
         string bank=WriteBoxBank(Path.Combine(directory,"box.roommodes.bytes"),new Vector3(-1,.5f,-.5f),new Vector3(6,2.5f,2.5f),.25,360);
-        var scene=Scene();scene.materials=new[]{Wall(.3f)};var state=States();
+        var scene=Scene();scene.geometryHash="box";scene.materials=new[]{Wall(.3f)};var state=States();
         state[0].position=new Vector3(0,2,0);state[1].position=new Vector3(3.3f,1.4f,1.1f);
         var settings=ControlSettings(TakeRender.Method.Path,64,.25f);settings.roomModesBank=bank;settings.transport=TakeRender.Transport.Raytraced;
         settings.responseStepSamples=size;settings.fftSize=size;settings.spectralHop=size/4;
@@ -374,7 +411,7 @@ public partial class TakeChecks
         var shader=RequireGpu();
         const int rate=8000,size=256;
         string bank=WriteBoxBank(Path.Combine(directory,"box.roommodes.bytes"),new Vector3(-1,.5f,-.5f),new Vector3(6,2.5f,2.5f),.25,360);
-        var scene=Scene(2);scene.listeners=new[]{1};scene.materials=new[]{RigidControl(),Wall(.3f)};
+        var scene=Scene(2);scene.geometryHash="box";scene.listeners=new[]{1};scene.materials=new[]{RigidControl(),Wall(.3f)};
         var a=new Vector3(-20,0,-20);var b=new Vector3(20,0,-20);var c=new Vector3(20,0,20);var d=new Vector3(-20,0,20);
         var geometry=new[]{new AcousticTake.Primitive{objectIndex=2,a=a,b=c,c=b},new AcousticTake.Primitive{objectIndex=2,a=a,b=d,c=c}};
         scene.objects[2].primitiveCount=geometry.Length;

@@ -20,10 +20,12 @@ using UnityEngine.SceneManagement;
 public sealed class PathLive : MonoBehaviour
 {
     // The showcase's scenes, in the scene picker's order; the build includes these and starts with the first.
-    public static readonly (string title, string path)[] Scenes =
+    // roomModes: the scene's room mode bank, relative to StreamingAssets ("" for a scene with none: its modes are off).
+    public const string ChurchRoomModes = "church.roommodes.bytes";
+    public static readonly (string title, string path, string roomModes)[] Scenes =
     {
-        ("Church", "Assets/Scenes/Church.unity"),
-        ("Train station", "Assets/Scenes/TrainStation.unity"),
+        ("Church", "Assets/Scenes/Church.unity", ChurchRoomModes),
+        ("Train station", "Assets/Scenes/TrainStation.unity", ""),
     };
     public static string Title(Scene scene) => Scenes.FirstOrDefault(s => s.path == scene.path).title ?? scene.name;
 
@@ -40,11 +42,11 @@ public sealed class PathLive : MonoBehaviour
     public float horizonSeconds = 6;
     public int leadSamples = 6144;
     public bool denoise = true;
-    // Opt-in: room modes below the Schroeder frequency (RoomModes.cs). A bank file (tools/room_modes_unity.py church
-    // exports the Church's to .context/bass-and-diffraction/church.roommodes.bytes; a build ships it in StreamingAssets
-    // and names it relative to that), with its sidecar keying it to the scene's geometry hash and baked door poses, so in
-    // another scene, or with a door open, it stays off. Command line: -roomModes PATH.
-    public string roomModesBank = "";
+    // Room modes below the Schroeder frequency (RoomModes.cs): the scene's bank from Scenes, on by default (the Church's, cut at
+    // the crossover's top: tools/room_modes_unity.py church writes it to StreamingAssets, the .bytes under Git LFS), keyed by
+    // its sidecar to the scene's geometry hash and baked door poses. A bank that is missing or baked for other geometry is an
+    // error; with a door open the modes are off. Command line: -roomModes PATH (another bank) or -roomModes none (off).
+    string roomModesBank;
 
     // For the HUD: one line of live figures, and the per-stage GPU times when the player reports them (development only).
     public string Stats { get; private set; } = "";
@@ -140,7 +142,7 @@ public sealed class PathLive : MonoBehaviour
         int b = Array.IndexOf(args, "-pathBudget");
         if (b >= 0 && b + 1 < args.Length) budgetMs = float.Parse(args[b + 1], System.Globalization.CultureInfo.InvariantCulture);
         int r = Array.IndexOf(args, "-roomModes");
-        if (r >= 0 && r + 1 < args.Length) roomModesBank = args[r + 1];
+        roomModesBank = r >= 0 && r + 1 < args.Length ? args[r + 1] : Scenes.FirstOrDefault(x => x.path == gameObject.scene.path).roomModes;
         Configure();
     }
 

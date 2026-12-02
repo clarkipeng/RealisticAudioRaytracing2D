@@ -352,7 +352,7 @@ The GPU matches the CPU reference to a relative 3.75 × 10⁻⁵ binaural and 6.
 
 The CPU cannot do this in real time: it spent 432 ms building one Church update's kernels against an update period of 21 ms.
 
-**Room modes below the Schroeder frequency (opt-in, `settings.roomModesBank`).**
+**Room modes below the Schroeder frequency (`settings.roomModesBank`; on by default in the live Church).**
 Below the Schroeder frequency a closed room's response is its modes, which an energy tracer cannot carry.
 A per-scene bank holds the rigid room's eigenmodes on a rectilinear grid, their wavenumbers and their wall integrals per material, so each mode's damping follows the scene's materials at its own frequency.
 Per update and pair inside the bank's room, the modal response is synthesised at a decimated rate, crossed over at the Schroeder frequency measured from the bank (amplitude-complementary against the exact direct sound, power-complementary against the histogram, whose band energies are scaled by their share above the crossover), and added to the reverb's kernel (`RoomModes.cs`, `GpuAudio.Modes.cs`).
@@ -457,7 +457,7 @@ So 6,000 and 8,000 rays per source both underran in some runs, and the station s
 
 - **Diffraction outside the Church is heavy-tailed per update.** A listener who sees no surface inside receives all interior sound diffracted by the porch's edges, and the single-edge connections from interior points whose line to the listener grazes an edge carry the UTD peak rarely and with large weight. The level agrees with the energy method within its noise, but a single update plays close to the median, about 9 dB below the mean. Listener-side sampling was built and did not fix it; diffraction as an event of the walk is the open route.
 - **Beams and UTD near reflection boundaries.** Against FDTD half-plane and wedge runs ([notebook](benchmarks/beam-utd-2026-11-24/README.md)) the energy sum reads 3–5 dB high within 10° of a reflection boundary and, beyond it, 5 dB high at 125 Hz (0.4 dB at 1 kHz); the excess is the beams' Gaussian tail, not UTD's terms, which only matter behind the screen. A coherent field has a quarter of the reflected energy at the boundary where the beams' smoothing leaves a half, and a first interference lobe the incoherent sum cannot show (the lit side reads up to 1.3 dB low, 25–30%, a few tens of degrees inside the boundary); a one-sided or amplitude-consistent beam is the open route.
-- **Energy, not pressure.** Interference, modes and the coherent sum at a reflection boundary are not modelled; low-frequency room modes come only from an opt-in room-mode bank (section 9), in closed rooms in their baked configuration.
+- **Energy, not pressure.** Interference, modes and the coherent sum at a reflection boundary are not modelled; low-frequency room modes come only from a room-mode bank (section 9; the live Church's is on by default), in closed rooms in their baked configuration.
 - **UTD on short edges.** UTD assumes edges long against the wavelength; 71% of the Church's edges are shorter than a wavelength at 250 Hz, and the bias against BTM for such edges is not measured.
 - **The early decay at realtime budgets.** EDT errors on the wave suite are large for every variant, and the denoiser's decay curves in the Church are worse than its window errors.
 - **Connections are checked against the scene when made.** Geometry moving during a connection's flight (tens of milliseconds) is seen as it was when the connection was made.
@@ -484,7 +484,7 @@ So 6,000 and 8,000 rays per source both underran in some runs, and the station s
 | dispatch, pools, ring, Doppler kernels | `Assets/Scripts/Simulation/MethodTransport.cs`, `Assets/Scripts/Simulation/TransportSolver.cs` |
 | histogram bins | `Assets/Scripts/Simulation/PathBins.cs` |
 | synthesis: CPU reference and GPU | `Assets/Scripts/Simulation/PathReverb.cs`, `Assets/Scripts/Simulation/GpuAudio.Path.cs`, `Assets/Resources/Acoustics/GpuAudio.compute` |
-| room modes (opt-in) | `Assets/Scripts/Simulation/RoomModes.cs`, `Assets/Scripts/Simulation/GpuAudio.Modes.cs`, `tools/room_modes.py`, `tools/room_modes_unity.py` |
+| room modes | `Assets/Scripts/Simulation/RoomModes.cs`, `Assets/Scripts/Simulation/GpuAudio.Modes.cs`, `tools/room_modes.py`, `tools/room_modes_unity.py` |
 | denoiser | `Assets/Scripts/Simulation/PathDenoiser.cs`, `Assets/Resources/Acoustics/PathDenoise.compute`, `tools/path_persistent_denoise.py` |
 | auto-budget | `Assets/Scripts/Simulation/PathPopulationBudget.cs` |
 | live showcase | `Assets/Scripts/Demo/PathLive.cs`, `tools/path_live_church.py` |

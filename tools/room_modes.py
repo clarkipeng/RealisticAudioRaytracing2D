@@ -623,8 +623,8 @@ def suite(hmax, scenes=CLOSED, root=mc.DEFAULT_ROOT, work=ROOT / '.context/bass-
 EXPORT_MAGIC = b'RMB1'
 
 
-def export(bank, path):
-    """Write the bank for the renderer, little-endian:
+def export(bank, path, top_hz=None):
+    """Write the bank for the renderer (with top_hz: the modes up to the first one above it, so the bank's top reaches it), little-endian:
     'RMB1', int32 version 1; int32 nx, ny, nz; float32 edges x (nx+1), y (ny+1), z (nz+1);
     int16 solid [nx, ny, nz] (C order, -1 air, else material index); int32 M, then M names (int32 byte
     length + UTF-8); int32 N; float32 k [N] (rad/m, fourth-order corrected); float32 S [N, M] (integral of
@@ -634,6 +634,9 @@ def export(bank, path):
     solid = np.asarray(bank['solid'], np.int16)
     names = [str(x) for x in bank['materials']]
     psi = bank['psi']                                   # [cells, modes]
+    keep = len(bank['k']) if top_hz is None else min(len(bank['k']), int(np.searchsorted(bank['k'], 2 * math.pi * top_hz / C, 'right')) + 1)
+    bank = dict(bank, k=bank['k'][:keep], surface=bank['surface'][:keep])
+    psi = psi[:, :keep]
     with open(path, 'wb') as f:
         f.write(EXPORT_MAGIC)
         f.write(np.array([1, *solid.shape], '<i4').tobytes())

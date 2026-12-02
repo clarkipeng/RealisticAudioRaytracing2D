@@ -164,7 +164,7 @@ public partial class TakeChecks
     // not StaticTraceTree's), inline (0: the merged tree's leaves index the primitives instead of storing their triangles), stages (1: a fence after each
     // stage of the tracer's update, PATH_STAGE lines with each stage's time), mergedWalk (0: the pairs walked one by one, MethodTransport.MergedWalk),
     // denoisePerPair (1: one denoiser per pair, each dispatched alone, GpuAudio.EnablePathDenoiser), hopBatch (the spectral hops
-    // rendered per batch, 1: hop by hop, GpuAudio.HopBatch); default "base:".
+    // rendered per batch, 1: hop by hop, GpuAudio.HopBatch), modes (1: the Church's room mode bank, StreamingAssets; 0: none; default: the job's); default "base:".
     // All variants live in one process and are measured interleaved, in rounds of 8 updates each
     // (ACOUSTIC_PATH_BUDGET_ROUNDS, default 25), after a horizon of warm-up updates each, so drift from other work on
     // the machine falls on every variant alike. Reported: median and the 10th-90th percentile range per phase, and the
@@ -239,6 +239,7 @@ public partial class TakeChecks
                         case "mergedWalk": v.mergedWalk = value != 0; break;
                         case "denoisePerPair": perPair = value != 0; break;
                         case "hopBatch": hopBatch = value; break;
+                        case "modes": settings.roomModesBank = value != 0 ? PathLive.ChurchRoomModes : ""; break;
                         default: throw new ArgumentException("Unknown budget option " + p[0]);
                     }
                 }

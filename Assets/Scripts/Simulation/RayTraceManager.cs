@@ -250,6 +250,7 @@ public class RayTraceManager : MonoBehaviour
         var receivers = new List<Transform>(takeListeners);
         var scene = SceneToTake.Compile(takeObjects, takeDimension, takeCurveTolerance, takeDefaultMaterial,
             sources.ToArray(), clips.ToArray(), receivers.ToArray(), out var geometry);
+        scene.geometryHash = AcousticTake.Writer.GeometryHash(geometry);
         var pcm = new float[scene.clips.Length][];
         for (int i=0; i<clips.Count; i++)
         {

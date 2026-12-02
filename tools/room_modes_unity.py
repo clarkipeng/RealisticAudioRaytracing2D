@@ -6,7 +6,9 @@
     $PY tools/room_modes_unity.py church                       # export the Church's bank with its sidecar (geometry hash,
                                                               # every geometry object's pose at frame 0 of the take)
 
-Outputs go to .context/bass-and-diffraction (banks are large: they stay out of git; a build ships one in StreamingAssets).
+The Church's bank is the game's default (PathLive.roomModesBank): it goes to Assets/StreamingAssets, cut at the crossover's
+top (a quarter of the baked bank), the .bytes under Git LFS (.gitattributes) and the sidecar in git. The reference banks go
+to .context/bass-and-diffraction (large: out of git).
 """
 import argparse
 import json
@@ -21,6 +23,7 @@ import method_compare as mc  # noqa: E402
 import room_modes as rm  # noqa: E402
 
 WORK = ROOT / '.context/bass-and-diffraction'
+STREAMING = ROOT / 'Assets/StreamingAssets'
 CHURCH_TAKE = ROOT / '.context/energy-audio/church/speech-walk/take'
 STATE_FLOATS = 20          # per object and frame: position, quaternion, four motion vectors, flags (AcousticTake.State)
 GEOMETRY, SOURCE, LISTENER, ACTIVE = 2, 4, 8, 1
@@ -32,11 +35,17 @@ def export(bank_dir, out):
     return out
 
 
+def sidecar(out, scene_id):
+    """A suite room's bank is keyed by its scene id (a bare scene has no geometry file) and has no baked poses."""
+    Path(f'{out}.json').write_text(json.dumps(dict(geometryHash=scene_id, poses=[])) + '\n')
+
+
 def reference(scene_id, seed=0, hmax=0.125, budget='r02048'):
     root = mc.DEFAULT_ROOT
     scene = json.loads((root / scene_id / 'scene.json').read_text())
     bank_dir = WORK / f'bank-{scene_id}-{hmax:g}'
     bytes_path = export(bank_dir, WORK / f'{scene_id}.roommodes.bytes')
+    sidecar(bytes_path, scene_id)
     bank = rm.load_bank(bank_dir)
     a = rm.probe(bank, np.vstack([scene['source'], np.asarray(scene['points'], float).reshape(-1, 3)]))
     k, S, a_s, a_r = bank['k'], bank['surface'], a[0], a[1:]
@@ -58,7 +67,10 @@ def reference(scene_id, seed=0, hmax=0.125, budget='r02048'):
 
 
 def church(h=0.75):
-    out = export(WORK / f'bank-church-{h:g}', WORK / 'church.roommodes.bytes')
+    report = json.loads((WORK / f'church-{h:g}.json').read_text())   # docs/benchmarks/.../church_modes.py bake
+    out = STREAMING / 'church.roommodes.bytes'
+    out.parent.mkdir(exist_ok=True)
+    rm.export(rm.load_bank(WORK / f'bank-church-{h:g}'), out, top_hz=1.01 * report['crossoverHz'][1])   # 1%: the renderer's f_S (scene materials) is 0.2% above the bake's
     meta = json.loads((CHURCH_TAKE / 'take.json').read_text())
     scene = meta['scene']
     objects = len(scene['objects'])
@@ -72,7 +84,6 @@ def church(h=0.75):
                               active=bool(flags[i] & ACTIVE)))
     sidecar = dict(geometryHash=scene['geometryHash'], poses=poses)
     Path(str(out) + '.json').write_text(json.dumps(sidecar, indent=1) + '\n')
-    report = json.loads((WORK / f'church-{h:g}.json').read_text())   # docs/benchmarks/.../church_modes.py bake
     names = [str(x) for x in rm.load_bank(WORK / f'bank-church-{h:g}')['materials']]
     spec = dict(sceneId='church', bank=str(out), take=str(CHURCH_TAKE), materialNames=names,
                 admittance=[float(v) for n in names for v in report['admittance'][n]], speedOfSound=rm.C,

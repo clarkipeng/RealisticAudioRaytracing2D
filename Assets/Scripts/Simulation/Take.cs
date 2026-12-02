@@ -553,10 +553,7 @@ public sealed class AcousticTake : IDisposable
             if (Directory.Exists(directory)) throw new IOException("Take output directory already exists.");
             DirectoryPath = directory;
             Directory.CreateDirectory(directory);
-            scene.geometryHash = Payload("geometry.bin", retainPayloads, w => {
-                foreach (var p in geometry)
-                { WriteVector(w, p.a); WriteVector(w, p.b); WriteVector(w, p.c); w.Write(p.objectIndex); w.Write(p.materialIndex); }
-            });
+            scene.geometryHash = Payload("geometry.bin", retainPayloads, w => WriteGeometry(w, geometry));
             for (int i = 0; i < pcm.Length; i++)
             {
                 scene.clips[i].file = "clip-" + i + ".f32";
@@ -570,6 +567,22 @@ public sealed class AcousticTake : IDisposable
             File.WriteAllText(Path.Combine(directory, "take.json"), JsonUtility.ToJson(Metadata, true));
             if (retainPayloads) states = new BinaryWriter(File.Create(Path.Combine(directory, "states.bin")));
             events = new BinaryWriter(File.Create(Path.Combine(directory, "events.bin")));
+        }
+
+        static void WriteGeometry(BinaryWriter w, Primitive[] geometry)
+        {
+            foreach (var p in geometry)
+            { WriteVector(w, p.a); WriteVector(w, p.b); WriteVector(w, p.c); w.Write(p.objectIndex); w.Write(p.materialIndex); }
+        }
+
+        // The hash a take records for its geometry (the SHA-256 of geometry.bin), without writing a take: a live session's
+        // scene carries it too, so a room mode bank baked for one geometry never applies to another.
+        public static string GeometryHash(Primitive[] geometry)
+        {
+            using var sha = SHA256.Create();
+            using (var hashing = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write))
+            using (var writer = new BinaryWriter(hashing)) { WriteGeometry(writer, geometry); writer.Flush(); hashing.FlushFinalBlock(); }
+            return Hex(sha.Hash);
         }
 
         string Payload(string file, bool retain, Action<BinaryWriter> write)
