@@ -1,6 +1,6 @@
 # Async compute and sorting every fourth update — 1 December 2026
 
-**Neither is kept: the audio synthesis on the background compute queue is about 25 times slower (404 ms against 15.82 ms per update), and sorting every fourth update is slower (19.40 ms against 15.82 ms).**
+**Neither is kept: the audio synthesis on the background compute queue is about 25 times slower (404 ms against 15.82 ms per update), and sorting every second or fourth update is slower (22.77 and 19.40 ms against 15.82 ms).**
 The code is on branch `agentworld/audio-async-code` (5 files, 98 lines added, 8 removed); this notebook is the only change here.
 
 ## What was tried
@@ -9,9 +9,9 @@ The code is on branch `agentworld/audio-async-code` (5 files, 98 lines added, 8 
   The synthesis commands run on `ComputeQueueType.Background`, after a gate that waits for the tracer's fence, and the readback waits for a fence behind them.
   `pipeline=1` additionally submits update N+1's trace before update N's readback, so the trace overlaps the synthesis and the CPU's wait.
   The data hazard is real: the next trace clears the buffer the synthesis reads, so exactness would need double buffering; none was written, since the upper bound below is already a loss.
-- **Sort cadence (`sortEvery=4`).**
-  Population control keys the sort on direction and cell every fourth update and keeps the rays' order in between (the key is the ray's place in the pool), a stable compaction with no extra kernel.
-  The test `SortingEveryFourthUpdateKeepsTheResponseExactly` (same response as sorting every update) was written and not run: the variant is slower, so exactness cannot save it.
+- **Sort cadence (`sortEvery=2` and `4`).**
+  Population control keys the sort on direction and cell every second or fourth update and keeps the rays' order in between (the key is the ray's place in the pool), a stable compaction with no extra kernel.
+  The test `SortingEveryFourthUpdateKeepsTheResponseExactly` (same response as sorting every update) was written and not run: both variants are slower, so exactness cannot save it.
 
 ## Measurement
 
@@ -25,10 +25,11 @@ Medians [10th-90th percentile]:
 | `sa` serial, synthesis on the async queue | 404.02 [257.86-617.16] ms | 89.97 [60.53-132.87] ms | 310.65 [196.87-476.65] ms |
 | `p` pipelined, one queue | 15.14 [13.93-17.73] ms | not recorded | not recorded |
 | `pa` pipelined, async queue | 520.95 [279.92-778.84] ms | not recorded | not recorded |
+| `s2` sort every second update | 22.77 [18.58-27.89] ms | 18.77 [14.85-22.08] ms | 3.14 [2.75-6.75] ms |
 | `s4` sort every fourth update | 19.40 [16.78-30.94] ms | 14.61 [12.52-16.23] ms | 3.71 [3.22-18.54] ms |
 
-- The async queue costs 25-35 times, and even the synchronous tracer slows to 90 ms; the cause was not diagnosed (the fences serialise the two queues on this D3D12 path, through WSL, is a guess).
-- Skipping the sort makes the tracer 2.2 ms slower, far more than the 0.36 ms net the sort costs: the sort's coherence is worth more than its price.
+- The async queue costs 25-35 times: in `sa` the CPU calls grow from 0.64 to 274 ms and the tracer, which still runs on the main queue, from 12.4 to 90 ms, so the main queue and the CPU wait on the gate and done fences; whether that is a fence the CPU waits on or the two queues serialising was not separated: cause not found.
+- Skipping the sort makes the tracer 6.4 ms slower every second update and 2.2 ms every fourth (one run each, wide spreads, so the order of the two is not established), far more than the 0.36 ms net the sort costs: the sort's coherence is worth more than its price.
 - Pipelining on one queue (`p`) is 0.68 ms (4%) under `s`, inside the spread of both (one run each), and would add an update of latency to the response; it was not tested for exactness and is not kept.
 - c23k was not timed: c100 already decides all four.
 
