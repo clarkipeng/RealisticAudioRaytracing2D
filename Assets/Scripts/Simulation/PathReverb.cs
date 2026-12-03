@@ -627,6 +627,8 @@ internal sealed class PathReverb
         if(!(want>0))return 1;
         return have>want/16?(float)Math.Sqrt(want/have):4f;
     }
+    // Live resynchronisation: the output continues at `sample` (a partition boundary); the next response is a cut.
+    internal void Skip(long sample){if(sample<cursor || sample%partition!=0)throw new ArgumentException("Invalid path skip.");cursor=sample;}
     // Adds the reverberation to interleaved listener/channel PCM.
     internal void Render(long sample,int length,float[] pcm)
     {

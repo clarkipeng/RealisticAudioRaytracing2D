@@ -478,6 +478,26 @@ public partial class TakeChecks
     }
 
     [Test, Category("Core")]
+    public void ConsumerPastRendererResynchronizes()
+    {
+        var scene=Scene(); var states=States();
+        var pcm=new float[512]; for (int i=0; i<pcm.Length; i++) pcm[i]=Mathf.Sin(i*.3f);
+        var settings=new TakeRender.Settings {responseStepSamples=8,transitionSamples=4,tailSamples=8,speedOfSound=1000,maximumDelaySeconds=.1f,maximumResponsesPerBatch=2,maximumPendingObservations=2};
+        var queue=new AudioManager.PcmQueue(64,1000,null,settings.ChannelsPerListener);
+        using (var live=new TakeRender.Live(scene,new AcousticTake.Primitive[0],new[] {pcm},1000,settings,queue,0,0))
+        {
+            long t=0;
+            while (t<32) { live.Observe(t,t+8,states,states); t+=8; }
+            Check(live.Resyncs==0 && queue.WrittenSample>0,"A renderer ahead of the output does not resynchronize.");
+            queue.Consume(new float[200],1);   // the output reads far past what the renderer has written
+            while (t<400 && live.MakeRoom()) { live.Observe(t,t+8,states,states); t+=8; }
+            Check(live.Resyncs>=1 && live.SkippedSamples>=100,"A renderer behind the output read position skips ahead and counts the skipped samples.");
+            Check(queue.LateSamples==0,"Nothing rendered after the jump is late.");
+            Check(queue.WrittenSample>=queue.ReadSample && queue.WrittenSample-queue.ReadSample<=queue.Capacity,"Written samples resume at the read position.");
+        }
+    }
+
+    [Test, Category("Core")]
     public void GuardSnapshots()
     {
         var root=new GameObject("Snapshot guard"); var box=GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -506,7 +526,7 @@ public partial class TakeChecks
             manager.BeginTakeRecording(Path.Combine(directory,"owned-session"));
             Check(manager.Mode==RayTraceManager.SessionMode.Recording,"Recording owns the session.");
             var observe=typeof(RayTraceManager).GetMethod("CaptureTakeState",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
-            box.transform.position=Vector3.right; observe.Invoke(manager,new object[] {0L}); box.transform.position=Vector3.zero;
+            box.transform.position=Vector3.right; observe.Invoke(manager,new object[] {0L,false}); box.transform.position=Vector3.zero;
             Reject(manager.RegisterTakeObjects,"Active registration is immutable.");
             manager.EndTakeRecording(); Check(manager.Mode==RayTraceManager.SessionMode.Idle,"Closing a silent take releases session ownership.");
             using (var take=AcousticTake.Open(Path.Combine(directory,"owned-session")))

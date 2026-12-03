@@ -114,6 +114,8 @@ internal sealed class SpectralAudio
         }
         initialized=true;
     }
+    // Live resynchronisation: the output continues at `sample` (a hop boundary); the next response is a cut.
+    public void Skip(long sample){if(sample<cursor || sample%hop!=0)throw new ArgumentException("Invalid spectral skip.");cursor=sample;}
     public void Render(long sample,int count,float[] pcm)
     {
         if(sample!=cursor)throw new InvalidOperationException("Spectral output must be consumed in order from initialization.");

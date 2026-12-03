@@ -84,7 +84,7 @@ public class RayTraceManager : MonoBehaviour
         public double completionSeconds,maximumCompletionSeconds;
         public TakeRender.AudioDiagnostics gpuAudio;
         public long channelMismatchSamples;
-        public long observedSamples,leadSamples,underrunSamples,lateSamples,overflowSamples,overBudgetCallbacks,maximumObservationGapSamples;
+        public long observedSamples,leadSamples,underrunSamples,lateSamples,overflowSamples,overBudgetCallbacks,maximumObservationGapSamples,skippedSamples,resyncs;
         public double preparationSeconds,validationSeconds,maximumValidationSeconds,solveSeconds,audioSeconds,responsePreparationSeconds,maximumSolveSeconds,maximumCallbackSeconds;
     }
     public LiveDiagnostics liveDiagnostics=new LiveDiagnostics();
@@ -367,7 +367,7 @@ public class RayTraceManager : MonoBehaviour
         if (liveDirect==null) return;
         liveDiagnostics.maximumPendingObservations=liveDirect.MaximumPendingObservations; liveDiagnostics.retainedEvents=liveDirect.RetainedEvents;
         liveDiagnostics.completionSeconds=liveDirect.CompletionSeconds; liveDiagnostics.maximumCompletionSeconds=liveDirect.MaximumCompletionSeconds;
-        liveDiagnostics.pairPrimitiveTestUpperBound=liveDirect.PairPrimitiveUpperBound;
+        liveDiagnostics.pairPrimitiveTestUpperBound=liveDirect.PairPrimitiveUpperBound;liveDiagnostics.skippedSamples=liveDirect.SkippedSamples;liveDiagnostics.resyncs=liveDirect.Resyncs;
         liveDiagnostics.responseSupportSamples=liveDirect.ResponseSupportSamples;
         liveDiagnostics.tailCoversResponseSupport=liveDirect.TailCoversResponseSupport;
         liveDiagnostics.responseCount=liveDirect.ResponseCount; liveDiagnostics.solveSeconds=liveDirect.SolveSeconds;

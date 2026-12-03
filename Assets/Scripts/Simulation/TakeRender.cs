@@ -629,6 +629,7 @@ public static partial class TakeRender
         }
         static double Sinc(double x) => Math.Abs(x)<1e-12 ? 1:Math.Sin(Math.PI*x)/(Math.PI*x);
         static readonly Unity.Profiling.ProfilerMarker mixMarker=new Unity.Profiling.ProfilerMarker("Acoustics.MixPCM");
+        internal void Skip(long sample){spectral?.Skip(sample);pathLate?.Skip(sample);}
         public void Render(long sample,int count,float[] interleaved)
         {
             using(mixMarker.Auto())
