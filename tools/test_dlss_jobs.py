@@ -30,5 +30,20 @@ class SolidPythonTests(unittest.TestCase):
             dj.ensure_solid_python()
 
 
+class SyncRunnerTests(unittest.TestCase):
+    def test_a_worktree_with_lfs_pointers_stops_before_copying(self):
+        # git lfs ls-files: '-' is a pointer checked out in place of the file, '*' the file itself.
+        listed = '7fc1002c41 - Assets/StreamingAssets/church.roommodes.bytes\n0123456789 * Assets/other.bytes\n'
+        calls = []
+
+        def run(command, **kwargs):
+            calls.append(command)
+            return mock.Mock(stdout=listed)
+        with mock.patch.object(dj.subprocess, 'run', side_effect=run):
+            with self.assertRaisesRegex(RuntimeError, r'church\.roommodes\.bytes\); run `git lfs pull`'):
+                dj.sync_runner(Path('/nonexistent/runner'))
+        self.assertEqual(len(calls), 1, 'nothing is copied to the runner')
+
+
 if __name__ == '__main__':
     unittest.main()
