@@ -19,6 +19,13 @@ class RequirePlayerTests(unittest.TestCase):
             (Path(tmp) / 'LiveShowcase' / plc.PLAYER).mkdir()
             plc.require_player('smoke', False)
 
+    def test_scenes_and_player_arguments_combine(self):
+        # Before parse_intermixed_args this was "unrecognized arguments: -pathPopulation 8000" (2026-12-03).
+        a = plc.parse(['smoke', '--scenes', 'TrainStation', '--', '-pathPopulation', '8000'])
+        self.assertEqual((a.scenes, a.player), (['TrainStation'], ['-pathPopulation', '8000']))
+        a = plc.parse(['smoke', '--', '-pathPopulation', '8000', '-pathLiveScenes', 'TrainStation'])
+        self.assertEqual((a.scenes, a.player), ([], ['-pathPopulation', '8000', '-pathLiveScenes', 'TrainStation']))
+
     def test_the_pc_smoke_has_a_small_window_and_stays_muted(self):
         pc = plc.smoke_command(Path('p.exe'), Path('o'), [], False, False, [], True)
         self.assertNotIn('-batchmode', pc)

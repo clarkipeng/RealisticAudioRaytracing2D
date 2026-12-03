@@ -226,7 +226,9 @@ def stalls(path):
               f"{row.get('majorFaults')} page-ins, {row.get('involuntarySwitches')} preemptions, {row.get('collections')} GCs), inside: {row.get('inside') or 'none of our spans'}")
 
 
-if __name__ == '__main__':
+def parse(argv=None):
+    """The command line. Intermixed: a plain parse gives `player` (nargs='*') an empty list right after the command,
+    so `smoke --scenes TrainStation -- -pathPopulation 8000` failed with "unrecognized arguments" (2026-12-03)."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('command', choices=['build', 'smoke', 'capture', 'video', 'stills', 'author'])
     p.add_argument('player', nargs='*', help='smoke: extra player arguments (after --); stills: scene names')
@@ -234,7 +236,11 @@ if __name__ == '__main__':
     p.add_argument('--scenes', nargs='+', default=[], help='smoke: the scenes to walk, in turn (default: the first)')
     p.add_argument('--shots', action='store_true', help='smoke: a screenshot at each phase of each walk')
     p.add_argument('--development', action='store_true', help='build / smoke: the development player (per-stage GPU times)')
-    a = p.parse_args()
+    return p.parse_intermixed_args(argv)
+
+
+if __name__ == '__main__':
+    a = parse()
     require_player(a.command, a.development)
     hg.gpu_gate()
     {'build': lambda: build(a.development), 'smoke': lambda: smoke(a.player, a.windowed, a.scenes, a.shots, a.development),
