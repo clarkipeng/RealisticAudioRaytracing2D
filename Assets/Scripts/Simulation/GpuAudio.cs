@@ -24,7 +24,6 @@ internal sealed partial class GpuAudio : IDisposable
     readonly Vector4[] poses;
     readonly bool[] audibleSources;
     readonly Action<AsyncGPUReadbackRequest> completion;
-    AsyncGPUReadbackRequest request;
     bool initialized,pending,completed,failed,disposed;
     long cursor,uploaded,responseSample,readbackStarted,readbackCompleted;
     int requested,queued,poseCursor;
@@ -322,7 +321,7 @@ internal sealed partial class GpuAudio : IDisposable
         requested=queued;queued=0;poseCursor=0;
         completed=false;failed=false;int bytes=checked((requested*listeners*channels+Header)*4);ReadbackBytes+=bytes;
         readbackStarted=System.Diagnostics.Stopwatch.GetTimestamp();
-        if(SystemInfo.supportsAsyncGPUReadback)request=AsyncGPUReadback.Request(output,bytes,0,completion);
+        if(SystemInfo.supportsAsyncGPUReadback){commands.RequestAsyncReadback(output,bytes,0,completion);Submit();}   // queued on the render thread behind the dispatches: the main thread does not wait for them
         else {output.GetData(download,0,0,bytes/4);readbackCompleted=System.Diagnostics.Stopwatch.GetTimestamp();completed=true;}
         pending=true;
     }
@@ -340,7 +339,7 @@ internal sealed partial class GpuAudio : IDisposable
     public bool TryComplete(float[] pcm,bool wait=false)
     {
         if(!pending)throw new InvalidOperationException("No GPU audio submission is owned.");
-        if(!completed){if(wait)request.WaitForCompletion();else request.Update();}if(!completed)return false;
+        if(!completed && wait)AsyncGPUReadback.WaitAllRequests();if(!completed)return false;
         pending=false;if(failed)throw new InvalidOperationException("GPU audio readback failed.");
         double latency=(double)(readbackCompleted-readbackStarted)/System.Diagnostics.Stopwatch.Frequency;
         Diagnostics.readbacks++;Diagnostics.readbackSeconds+=latency;Diagnostics.maximumReadbackSeconds=Math.Max(Diagnostics.maximumReadbackSeconds,latency);
@@ -360,7 +359,7 @@ internal sealed partial class GpuAudio : IDisposable
     public void Render(long sample,int count,float[] pcm) {QueueRender(sample,count);BeginReadback();TryComplete(pcm,true);}
     public void Dispose()
     {
-        if(disposed)return;if(pending && !completed)request.WaitForCompletion();pending=false;disposed=true;
+        if(disposed)return;if(pending && !completed)AsyncGPUReadback.WaitAllRequests();pending=false;disposed=true;
         DisposePath();foreach(var buffer in owned)buffer.Dispose();owned.Clear();
         commands?.Dispose();
         if(shader!=null){if(Application.isPlaying)UnityEngine.Object.Destroy(shader);else UnityEngine.Object.DestroyImmediate(shader);}
