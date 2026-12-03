@@ -957,7 +957,7 @@ Source inactivity stops new emission while preserving already-emitted tails. Geo
 
 ### Implemented files and versions
 
-Take inputs use version 6, which authenticates the generator version, burst period and duration, plane axes, density masks, spatial sample counts and seeds, complex admittance, source streams and transmission/IOR/damping; any other version is rejected. Direct render and monitored-output manifests use version 3 (delay, gain, direction XYZ, delay rate per pair, plus channel metadata); any other version is rejected.
+Take inputs use version 6, which authenticates the generator version, burst period and duration, plane axes, density masks, spatial sample counts and seeds, complex admittance, source streams and transmission/IOR/damping. Direct render and monitored-output manifests use version 3 (delay, gain, direction XYZ, delay rate per pair, plus channel metadata).
 
 ```text
 take/
