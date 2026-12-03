@@ -211,12 +211,23 @@ def ensure_solid_python():
                    check=True, env=env)
 
 
+def lfs_pointers(listed):
+    """The paths `git lfs ls-files` lists with '-' (only the pointer is checked out) rather than '*' (the file)."""
+    return [line.split(' ', 2)[2] for line in listed.splitlines() if line.split(' ', 2)[1] == '-']
+
+
 def sync_runner(runner):
     """Mirror the project into the isolated runner (everything but Unity's caches, builds and .context; files deleted
     here are deleted there), clear a lockfile no running editor holds, and return the provenance: the hashes of the
     code, shaders, tests and tools the run uses."""
     if runner.resolve() == ROOT:
         raise RuntimeError('Use an isolated Unity runner; never the working editor.')
+    # A worktree checked out without Git LFS has 133-byte pointer files where the banks are; Unity then read
+    # church.roommodes.bytes as "not a room mode bank" (TakeChecks.ChurchDefaultsToItsRoomModes, 2026-12-03).
+    listed = subprocess.run(['git', '-C', str(ROOT), 'lfs', 'ls-files'], capture_output=True, text=True, check=True).stdout
+    pointers = lfs_pointers(listed)
+    if pointers:
+        raise RuntimeError(f'Git LFS pointers instead of files ({", ".join(pointers)}); run `git lfs pull` in {ROOT}.')
     lock = runner / 'Temp/UnityLockfile'
     if lock.exists():
         if hg.WSL:
