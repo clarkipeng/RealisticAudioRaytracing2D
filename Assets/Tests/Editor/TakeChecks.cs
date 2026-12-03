@@ -199,7 +199,6 @@ public partial class TakeChecks
             using(var writer=new AcousticTake.Writer(path,8000,scene,Array.Empty<AcousticTake.Primitive>(),new[]{new[]{1f}}))
             {writer.Append(0,States());writer.Complete();}
             using(var take=AcousticTake.Open(path))Near(take.Metadata.scene.materials[0].admittanceImag[1],-.3f,"Version 4 authenticates complex materials.");
-            Reject(()=>new AcousticTake.Writer(Path.Combine(directory,"legacy-impedance"),8000,scene,Array.Empty<AcousticTake.Primitive>(),new[]{new[]{1f}},version:3),"Legacy schemas cannot store impedance.");
             material.admittanceCurve[0].real=-1;Reject(()=>material.ExportEnergyCurve(),"Reject an active boundary.");
         }
         finally { UnityEngine.Object.DestroyImmediate(material); }

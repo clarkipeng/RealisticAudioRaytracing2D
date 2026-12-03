@@ -83,14 +83,10 @@ public partial class TakeChecks
 
 
     [Test,Category("Core")]
-    public void EmissionTakeAuthenticatesGeneratorAndPreservesVersionFive()
+    public void EmissionTakeAuthenticatesGenerator()
     {
-        var scene=Scene();scene.planes=new[]{Plane()};string legacy=Path.Combine(directory,"v5");
-        using(var writer=new AcousticTake.Writer(legacy,8192,scene,Array.Empty<AcousticTake.Primitive>(),new[]{new[]{-1f,1f}},version:5))
-        {writer.Append(0,States());writer.Append(500,States());writer.Complete();}
-        using(var take=AcousticTake.Open(legacy))Assert.That(take.Metadata.scene.planes[0].generatorVersion,Is.Zero);
+        var scene=Scene();
         scene.planes[0]=BurstPlane();
-        Assert.Throws<InvalidDataException>(()=>new AcousticTake.Writer(Path.Combine(directory,"bad-v5"),8192,scene,Array.Empty<AcousticTake.Primitive>(),new[]{new[]{1f}},version:5));
         string path=Path.Combine(directory,"bursts");
         using(var writer=new AcousticTake.Writer(path,8192,scene,Array.Empty<AcousticTake.Primitive>(),new[]{new[]{1f}}))
         {writer.Append(0,States());writer.Append(500,States());writer.Complete();}

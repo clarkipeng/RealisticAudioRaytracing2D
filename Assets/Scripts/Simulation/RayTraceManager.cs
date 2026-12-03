@@ -63,7 +63,6 @@ public class RayTraceManager : MonoBehaviour
     string drainingDiagnostics;
 
     [Header("Shared acoustic renderer")]
-    [UnityEngine.Serialization.FormerlySerializedAs("useTakeRenderer")]
     [Tooltip("Render audio while capturing. Disable for silent data collection.")]
     public bool monitorLive;
     // The path method's compute shader (Resources/Acoustics/PathMethod.compute), which raytraced transport needs; the

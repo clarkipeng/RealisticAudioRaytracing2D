@@ -14,7 +14,7 @@ public static class PedalTake
         var clip = manifest.scene.clips[0];
         clip.name = "Organ pedal";
         clip.sha256 = AcousticTake.HashFile(Path.Combine(directory, clip.file));
-        manifest.sceneHash = AcousticTake.SceneHash(manifest.scene, manifest.version);
+        manifest.sceneHash = AcousticTake.SceneHash(manifest.scene);
         File.WriteAllText(Path.Combine(directory, "take.json"), UnityEngine.JsonUtility.ToJson(manifest, true));
         EditorApplication.Exit(0);
     }

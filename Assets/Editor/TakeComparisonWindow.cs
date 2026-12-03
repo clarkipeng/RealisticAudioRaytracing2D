@@ -102,7 +102,7 @@ public sealed class TakeComparisonWindow : EditorWindow
     {
         liveNotice="No matching recorded live diagnostics. Offline renders do not have playback deadlines.";
         string relative=report.takeDirectory;
-        string root=string.IsNullOrEmpty(relative) ? Path.GetDirectoryName(Path.GetDirectoryName(comparisonPath)):Path.GetFullPath(Path.Combine(Path.GetDirectoryName(comparisonPath),relative));
+        string root=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(comparisonPath),relative));
         if(!File.Exists(Path.Combine(root,"take.json"))) return;
         var take=JsonUtility.FromJson<AcousticTake.Manifest>(File.ReadAllText(Path.Combine(root,"take.json")));
         if(take==null || !take.complete || take.sceneHash!=report.sceneHash || take.stateHash!=report.stateHash || take.eventHash!=report.eventHash) return;

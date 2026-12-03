@@ -299,8 +299,8 @@ GATED_ENV = 'HEAVY_GPU_GATED'   # set by gpu_gate before it hands the job to the
 
 def gated():
     """Whether this process runs inside the lab's gate: entered through gpu_gate, or started under `heavy` directly
-    (the gate marks its jobs AGENTWORLD_GATE_JOB; older gates AGENTWORLD_GPU_JOB)."""
-    return any(os.environ.get(k) for k in (GATED_ENV, 'AGENTWORLD_GATE_JOB', 'AGENTWORLD_GPU_JOB'))
+    (the gate marks its jobs AGENTWORLD_GATE_JOB."""
+    return any(os.environ.get(k) for k in (GATED_ENV, 'AGENTWORLD_GATE_JOB'))
 
 
 def gpu_gate():

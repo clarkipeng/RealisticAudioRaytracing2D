@@ -219,118 +219,19 @@ public sealed class AcousticTake : IDisposable
     public static Manifest ReadManifest(string directory)
     {
         var manifest = JsonUtility.FromJson<Manifest>(File.ReadAllText(Path.Combine(directory, "take.json")));
-        if (manifest == null || (manifest.version < 1 || manifest.version > Version) || !manifest.complete ||
+        if (manifest == null || manifest.version != Version || !manifest.complete ||
             manifest.sampleRate <= 0 || manifest.frameCount <= 0 || manifest.durationSamples < 0 ||
             manifest.scene == null || manifest.scene.objects == null || manifest.eventCount < 0 ||
             manifest.interpolation != "linear-position-shortest-quaternion-v1" ||
             manifest.motion != "backward-pose-difference-v1")
             throw new InvalidDataException("Unsupported or incomplete acoustic take.");
         ValidateScene(manifest.scene);
-        if(manifest.version<6 && manifest.scene.planes!=null && Array.Exists(manifest.scene.planes,p=>p.generatorVersion!=0 || p.burstPeriodSamples!=0 || p.burstDurationSamples!=0))
-            throw new InvalidDataException("Legacy takes cannot authenticate seeded bursts.");
-        if(manifest.version<5 && manifest.scene.planes!=null && manifest.scene.planes.Length>0)
-            throw new InvalidDataException("Legacy takes cannot authenticate emission planes.");
-        if(manifest.version<4 && Array.Exists(manifest.scene.materials,m=>m.HasAdmittance))
-            throw new InvalidDataException("Legacy takes cannot authenticate impedance materials.");
-        if(manifest.version<3 && Array.Exists(manifest.scene.sources,v=>v.streamed || v.mutedListenerPlusOne!=0))
-            throw new InvalidDataException("Legacy takes cannot contain stream or monitoring extensions.");
-        if (SceneHash(manifest.scene,manifest.version) != manifest.sceneHash)
+        if (SceneHash(manifest.scene) != manifest.sceneHash)
             throw new InvalidDataException("Scene metadata checksum mismatch.");
-        if(manifest.version==1)foreach(var material in manifest.scene.materials)
-            material.transmission=material.ior=material.damping=null; // Version 1 did not authenticate these fields.
         return manifest;
     }
 
-    [Serializable] sealed class LegacySource { public int objectIndex,clipIndex; }
-    [Serializable] sealed class VersionFivePlane
-    {
-        public int source, samples, seed, width, height;
-        public Vector3 u, v;
-        public float[] mask;
-    }
-    [Serializable] sealed class VersionFiveScene
-    {
-        public Dimension dimension;
-        public ObjectDefinition[] objects;
-        public SourceDefinition[] sources;
-        public int[] listeners;
-        public ClipDefinition[] clips;
-        public MaterialDefinition[] materials;
-        public string geometryHash;
-        public VersionFivePlane[] planes;
-    }
-    [Serializable] sealed class VersionFourScene
-    {
-        public Dimension dimension;
-        public ObjectDefinition[] objects;
-        public SourceDefinition[] sources;
-        public int[] listeners;
-        public ClipDefinition[] clips;
-        public MaterialDefinition[] materials;
-        public string geometryHash;
-    }
-    [Serializable] sealed class VersionTwoScene
-    {
-        public Dimension dimension;
-        public ObjectDefinition[] objects;
-        public LegacySource[] sources;
-        public int[] listeners;
-        public ClipDefinition[] clips;
-        public LegacyMaterial[] materials;
-        public string geometryHash;
-    }
-    [Serializable] sealed class LegacyMaterial
-    {
-        public string name,interpolation;
-        public float[] frequencies,absorption,scattering,transmission,ior,damping;
-    }
-    [Serializable] sealed class VersionThreeScene
-    {
-        public Dimension dimension;
-        public ObjectDefinition[] objects;
-        public SourceDefinition[] sources;
-        public int[] listeners;
-        public ClipDefinition[] clips;
-        public LegacyMaterial[] materials;
-        public string geometryHash;
-    }
-    [Serializable] sealed class VersionOneMaterial
-    {
-        public string name,interpolation;
-        public float[] frequencies,absorption,scattering;
-    }
-    [Serializable] sealed class VersionOneScene
-    {
-        public Dimension dimension;
-        public ObjectDefinition[] objects;
-        public LegacySource[] sources;
-        public int[] listeners;
-        public ClipDefinition[] clips;
-        public VersionOneMaterial[] materials;
-        public string geometryHash;
-    }
-    public static string SceneHash(Scene scene,int version)
-    {
-        if(version==Version)return HashText(JsonUtility.ToJson(scene));
-        if(version==5)return HashText(JsonUtility.ToJson(new VersionFiveScene {dimension=scene.dimension,objects=scene.objects,sources=scene.sources,
-            listeners=scene.listeners,clips=scene.clips,materials=scene.materials,geometryHash=scene.geometryHash,
-            planes=scene.planes==null?null:Array.ConvertAll(scene.planes,p=>new VersionFivePlane {source=p.source,samples=p.samples,seed=p.seed,width=p.width,height=p.height,u=p.u,v=p.v,mask=p.mask})}));
-        if(version==4)return HashText(JsonUtility.ToJson(new VersionFourScene {dimension=scene.dimension,objects=scene.objects,sources=scene.sources,
-            listeners=scene.listeners,clips=scene.clips,materials=scene.materials,geometryHash=scene.geometryHash}));
-        var legacy=Array.ConvertAll(scene.materials,m=>new LegacyMaterial{name=m.name,interpolation=m.interpolation,
-            frequencies=m.frequencies,absorption=m.absorption,scattering=m.scattering,transmission=m.transmission,ior=m.ior,damping=m.damping});
-        if(version==3)return HashText(JsonUtility.ToJson(new VersionThreeScene {dimension=scene.dimension,objects=scene.objects,sources=scene.sources,
-            listeners=scene.listeners,clips=scene.clips,materials=legacy,geometryHash=scene.geometryHash}));
-        var sources=Array.ConvertAll(scene.sources,v=>new LegacySource {objectIndex=v.objectIndex,clipIndex=v.clipIndex});
-        if(version==2)return HashText(JsonUtility.ToJson(new VersionTwoScene {dimension=scene.dimension,objects=scene.objects,sources=sources,
-            listeners=scene.listeners,clips=scene.clips,materials=legacy,geometryHash=scene.geometryHash}));
-        if(version!=1)throw new InvalidDataException("Unsupported take version.");
-        var materials=new VersionOneMaterial[scene.materials.Length];
-        for(int i=0;i<materials.Length;i++)
-        {var m=scene.materials[i];materials[i]=new VersionOneMaterial {name=m.name,interpolation=m.interpolation,frequencies=m.frequencies,absorption=m.absorption,scattering=m.scattering};}
-        return HashText(JsonUtility.ToJson(new VersionOneScene {dimension=scene.dimension,objects=scene.objects,sources=sources,listeners=scene.listeners,
-            clips=scene.clips,materials=materials,geometryHash=scene.geometryHash}));
-    }
+    public static string SceneHash(Scene scene) => HashText(JsonUtility.ToJson(scene));
 
     public static AcousticTake Open(string directory)
     {
@@ -506,7 +407,7 @@ public sealed class AcousticTake : IDisposable
     {
         bool hasStreams=Array.Exists(manifest.scene.sources,s=>s.streamed);
         if(!hasStreams)return;
-        if(manifest.version<3 || manifest.streams==null || manifest.streams.Length!=manifest.scene.sources.Length)
+        if(manifest.streams==null || manifest.streams.Length!=manifest.scene.sources.Length)
             throw new InvalidDataException("Missing source stream table.");
         Verify(directory,"source-blocks.bin",manifest.sourceBlocksHash);
         var lengths=new long[manifest.streams.Length];
@@ -540,15 +441,10 @@ public sealed class AcousticTake : IDisposable
         long lastSample = -1, lastEventSample = -1;
         bool closed, failed;
 
-        public Writer(string directory, int sampleRate, Scene scene, Primitive[] geometry, float[][] pcm, bool retainPayloads = true,int version=Version)
+        public Writer(string directory, int sampleRate, Scene scene, Primitive[] geometry, float[][] pcm, bool retainPayloads = true)
         {
             if (sampleRate <= 0) throw new ArgumentOutOfRangeException(nameof(sampleRate));
-            if(version<1 || version>Version)throw new InvalidDataException("Unsupported take version.");
             ValidateScene(scene);
-            if(version<6 && scene.planes!=null && Array.Exists(scene.planes,p=>p.generatorVersion!=0 || p.burstPeriodSamples!=0 || p.burstDurationSamples!=0))throw new InvalidDataException("Seeded bursts require take version 6.");
-            if(version<5 && scene.planes!=null && scene.planes.Length>0)throw new InvalidDataException("Emission planes require take version 5.");
-            if(version<4 && Array.Exists(scene.materials,m=>m.HasAdmittance))throw new InvalidDataException("Impedance materials require take version 4.");
-            if(version<3 && Array.Exists(scene.sources,s=>s.streamed || s.mutedListenerPlusOne!=0))throw new InvalidDataException("Source streams and monitor masks require take version 3.");
             if (pcm.Length != scene.clips.Length) throw new ArgumentException("Clip count mismatch.");
             if (Directory.Exists(directory)) throw new IOException("Take output directory already exists.");
             DirectoryPath = directory;
@@ -562,8 +458,8 @@ public sealed class AcousticTake : IDisposable
                     foreach (float value in pcm[i]) { RequireFinite(value); w.Write(value); }
                 });
             }
-            Metadata = new Manifest {version=version,scene = scene, sampleRate = sampleRate, captureProvenance=Provenance.Capture(),
-                sceneHash = SceneHash(scene,version) };
+            Metadata = new Manifest {scene = scene, sampleRate = sampleRate, captureProvenance=Provenance.Capture(),
+                sceneHash = SceneHash(scene) };
             File.WriteAllText(Path.Combine(directory, "take.json"), JsonUtility.ToJson(Metadata, true));
             if (retainPayloads) states = new BinaryWriter(File.Create(Path.Combine(directory, "states.bin")));
             events = new BinaryWriter(File.Create(Path.Combine(directory, "events.bin")));

@@ -28,8 +28,7 @@ internal static class TakeComparisonAudio
                    chunk!="data" || bytes!=reader.BaseStream.Length-44 || bytes%align!=0)
                     throw new InvalidDataException("Invalid rendered WAV header or length.");
                 Frames=bytes/align;
-                int expectedChannels=report.formatVersion==1 ? 1:report.channelsPerListener;
-                if(Rate!=report.sampleRate || Channels!=expectedChannels || Frames!=report.outputSamples) throw new InvalidDataException("WAV does not match its run report.");
+                if(Rate!=report.sampleRate || Channels!=report.channelsPerListener || Frames!=report.outputSamples) throw new InvalidDataException("WAV does not match its run report.");
             }
             catch {reader.Dispose(); throw;}
         }
@@ -50,12 +49,12 @@ internal static class TakeComparisonAudio
         if(r==null || !r.complete || (r.experiment!="direct-temporal-resolution-v1" && r.experiment!="spectral-temporal-resolution-v1")) throw new InvalidDataException("Select a completed temporal comparison.json.");
         foreach(var run in new[]{r.low,r.high})
         {
-            if(run==null || !run.complete || (run.formatVersion<1 || run.formatVersion>3) || run.sampleRate<=0 || run.outputSamples<=0 || run.listenerCount<=0 ||
+            if(run==null || !run.complete || run.formatVersion!=3 || run.sampleRate<=0 || run.outputSamples<=0 || run.listenerCount<=0 ||
                run.audioHashes==null || run.audioHashes.Length!=run.listenerCount || string.IsNullOrEmpty(run.sceneHash) ||
                run.sceneHash!=r.sceneHash || run.takeStateHash!=r.stateHash || run.takeEventHash!=r.eventHash)
                 throw new InvalidDataException("Comparison contains incomplete, unsupported or mismatched runs.");
             TakeRender.Validate(run.settings);
-            if(run.formatVersion>=2 && (run.channelsPerListener!=run.settings.ChannelsPerListener || (run.channelsPerListener==2 && (string.IsNullOrEmpty(run.hrtfHash) || run.hrtfTaps<=0))))
+            if(run.channelsPerListener!=run.settings.ChannelsPerListener || (run.channelsPerListener==2 && (string.IsNullOrEmpty(run.hrtfHash) || run.hrtfTaps<=0)))
                 throw new InvalidDataException("Run channel/HRTF metadata does not match its renderer settings.");
         }
         var a=r.low; var b=r.high;
@@ -65,7 +64,7 @@ internal static class TakeComparisonAudio
            a.settings.responseStepSamples<=b.settings.responseStepSamples || JsonUtility.ToJson(shape)!=JsonUtility.ToJson(b.settings) ||
            r.listeners==null || r.listeners.Length!=a.listenerCount)
             throw new InvalidDataException("Low/high timelines, output formats or settings do not align.");
-        foreach(var m in r.listeners) if(m==null || m.samples!=a.outputSamples || m.channels!=(a.formatVersion==1 ? 1:a.channelsPerListener) || !double.IsFinite(m.rmsError) || !double.IsFinite(m.maximumAbsoluteError) || !double.IsFinite(m.referenceRms) ||
+        foreach(var m in r.listeners) if(m==null || m.samples!=a.outputSamples || m.channels!=a.channelsPerListener || !double.IsFinite(m.rmsError) || !double.IsFinite(m.maximumAbsoluteError) || !double.IsFinite(m.referenceRms) ||
             m.rmsError<0 || m.maximumAbsoluteError<0 || m.referenceRms<0 || (m.snrDefined && !double.IsFinite(m.snrDb))) throw new InvalidDataException("Invalid comparison metrics.");
         return r;
     }

@@ -37,13 +37,12 @@ public partial class TakeChecks
     }
 
     [Test,Category("Core")]
-    public void PlaneTakeAuthenticatesMaskAndRejectsLegacyExtension()
+    public void PlaneTakeAuthenticatesMask()
     {
         var scene=Scene();scene.planes=new[]{Plane()};string file=Path.Combine(directory,"plane");
         using(var writer=new AcousticTake.Writer(file,8000,scene,Array.Empty<AcousticTake.Primitive>(),new[]{new[]{.1f,.2f}}))
         {writer.Append(0,States());writer.Append(100,States());writer.Append(new AcousticTake.VoiceEvent{gain=1,loop=true});writer.Complete();}
         using(var take=AcousticTake.Open(file))Assert.That(take.Metadata.scene.planes[0].samples,Is.EqualTo(8));
-        Assert.Throws<InvalidDataException>(()=>new AcousticTake.Writer(Path.Combine(directory,"legacy"),8000,scene,Array.Empty<AcousticTake.Primitive>(),new[]{new[]{.1f}},version:4));
         string manifest=Path.Combine(file,"take.json");var metadata=JsonUtility.FromJson<AcousticTake.Manifest>(File.ReadAllText(manifest));
         metadata.scene.planes[0].mask[0]=.5f;File.WriteAllText(manifest,JsonUtility.ToJson(metadata));
         Assert.Throws<InvalidDataException>(()=>AcousticTake.ReadManifest(file));

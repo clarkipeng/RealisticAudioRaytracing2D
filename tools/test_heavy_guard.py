@@ -85,7 +85,7 @@ class HeavyGuardTests(unittest.TestCase):
                 with hg.HeavyLock(log=lambda m: None):
                     pass
             with mock.patch.dict(os.environ, {}, clear=False):
-                for k in (hg.GATED_ENV, 'AGENTWORLD_GATE_JOB', 'AGENTWORLD_GPU_JOB'):
+                for k in (hg.GATED_ENV, 'AGENTWORLD_GATE_JOB'):
                     os.environ.pop(k, None)
                 with self.assertRaises(SystemExit):
                     hg.HeavyLock(log=lambda m: None).__enter__()
@@ -112,7 +112,7 @@ class HeavyGuardTests(unittest.TestCase):
         out = Path(self._tmp.name) / 'out'
         code = (f'import sys; sys.path.insert(0, {str(Path(hg.__file__).parent)!r}); import heavy_guard as hg; from pathlib import Path; '
                 f'hg.WSL, hg.GATE = True, Path({str(gate)!r}); hg.gpu_gate(); open({str(out)!r}, "a").write("job\\n")')
-        env = {k: v for k, v in os.environ.items() if k not in (hg.GATED_ENV, 'AGENTWORLD_GATE_JOB', 'AGENTWORLD_GPU_JOB', hg.HELD_ENV, hg.QUIET_ENV)}
+        env = {k: v for k, v in os.environ.items() if k not in (hg.GATED_ENV, 'AGENTWORLD_GATE_JOB', hg.HELD_ENV, hg.QUIET_ENV)}
         job = Path(self._tmp.name) / 'job.py'   # a file, since the gate reruns sys.argv
         job.write_text(code)
         subprocess.run([sys.executable, str(job)], env={**env, hg.QUIET_ENV: '1', 'OUT': str(out)}, capture_output=True, text=True, timeout=30)
