@@ -459,6 +459,25 @@ public partial class TakeChecks
     }
 
     [Test, Category("Core")]
+    public void StalledConsumerDefersObservation()
+    {
+        var scene=Scene(); var states=States();
+        var pcm=new float[256]; for (int i=0; i<pcm.Length; i++) pcm[i]=Mathf.Sin(i*.3f);
+        var settings=new TakeRender.Settings {responseStepSamples=8,transitionSamples=4,tailSamples=8,speedOfSound=1000,maximumDelaySeconds=.1f,maximumResponsesPerBatch=2,maximumPendingObservations=2};
+        var queue=new AudioManager.PcmQueue(16,1000,null,settings.ChannelsPerListener);
+        using (var live=new TakeRender.Live(scene,new AcousticTake.Primitive[0],new[] {pcm},1000,settings,queue,0,0))
+        {
+            long t=0;
+            while (live.MakeRoom() && t<4000) { live.Observe(t,t+8,states,states); t+=8; }
+            Check(t<4000 && live.PendingObservations==settings.maximumPendingObservations,"A stalled output queue fills the observation queue.");
+            Check(!live.MakeRoom(),"A full queue reports no room instead of throwing, so the producer defers.");
+            Assert.Throws<InvalidOperationException>(()=>live.Observe(t,t+8,states,states),"Observing into a full queue stays loud.");
+            queue.Consume(new float[16],1);
+            Check(live.MakeRoom(),"Room returns when the consumer resumes.");
+        }
+    }
+
+    [Test, Category("Core")]
     public void GuardSnapshots()
     {
         var root=new GameObject("Snapshot guard"); var box=GameObject.CreatePrimitive(PrimitiveType.Cube);
