@@ -48,6 +48,7 @@ internal sealed partial class GpuAudio : IDisposable
         string.IsNullOrEmpty(settings.pathHistogramExport) && string.IsNullOrEmpty(settings.pathHistogramImport);
     public GpuAudio(AcousticTake.Scene scene,int rate,TakeRender.Settings settings,TakeRender.Signal[] signals,int maximumResponses=1,bool transported=false)
     {
+        if(!SystemInfo.supportsAsyncGPUReadback)throw new NotSupportedException("GPU audio requires asynchronous readback support.");
         Emission.Configure(scene,signals);AudioSourcePlane.ValidateRender(scene,settings);layout=new RayTransport.Layout(scene,settings);slots=layout.MaximumSlots;
         audibleSources=new bool[signals.Length];
         for(int s=0;s<signals.Length;s++)audibleSources[s]=scene.listeners.Length>1 || scene.sources[s].mutedListenerPlusOne!=1;
@@ -322,8 +323,7 @@ internal sealed partial class GpuAudio : IDisposable
         requested=queued;queued=0;poseCursor=0;
         completed=false;failed=false;int bytes=checked((requested*listeners*channels+Header)*4);ReadbackBytes+=bytes;
         readbackStarted=System.Diagnostics.Stopwatch.GetTimestamp();
-        if(SystemInfo.supportsAsyncGPUReadback)request=AsyncGPUReadback.Request(output,bytes,0,completion);
-        else {output.GetData(download,0,0,bytes/4);readbackCompleted=System.Diagnostics.Stopwatch.GetTimestamp();completed=true;}
+        request=AsyncGPUReadback.Request(output,bytes,0,completion);
         pending=true;
     }
     public void CompletePreparation()

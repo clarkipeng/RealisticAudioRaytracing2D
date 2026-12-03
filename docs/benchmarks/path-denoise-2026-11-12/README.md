@@ -2885,3 +2885,41 @@ The change is reverted; the branch holds it and its revert.
 - Whether the wait is our own GPU work (the tracer's 12–30 ms per update, queued before the readback) or the other jobs on the card is not separated: a run alone with the spans split is the next measurement.
 - Loaded runs, wall time: baseline 265 s and 194 s (gate waits 64 and 22 messages; run 2 waited about 1,845 s of its 2,039 s in the queue), fix 206 s and 196 s (gate waits 11 and 2).
   The CPU of `/usr/bin/time` is the Python wrapper's (0.25–0.33 s user), not the player's.
+
+## 62. The readback stall belongs to the smoke's `-batchmode`; the threaded player does not block in the request
+
+**What changed.**
+On the PC, `path_live_church.py smoke` no longer passes `-batchmode`; it opens a 640 by 360 window, not fullscreen, with the output still muted (`-pathLiveSmoke` sets `AudioManager.muteOutput`).
+`GpuAudio` now throws at construction when asynchronous readback is unsupported, and its synchronous `GetData` branch in `BeginReadback` is deleted (a path that hid why the first one failed).
+`enableFrameTimingStats` is on, so the trace's `gpuMs` column is no longer zero.
+
+**Which graphics mode the player uses.**
+Every smoke `player.log` from parts 41 to 61 (10 of 10 checked) says `kGfxThreadingModeNonThreaded`, because the smoke passes `-batchmode`.
+The built player launched without `-batchmode` (320 by 240 window, `-disable-audio`, 1 launch) says `kGfxThreadingModeThreaded`, and `m_MTRendering` is 1 in the project.
+So part 61's stalls were measured in a mode the shipped player does not run in.
+In the non-threaded mode `AsyncGPUReadback.Request` runs on the main thread; that fits the 0 ms of CPU and the 40–390 ms waits inside it, but it is not proven here.
+
+**The threaded run.**
+Station, 8,000 rays per source, `-pathPopulation 8000`, depth 1, 1 run under load (not `--alone`; other jobs shared the card), stopped by the queue-full error at 12.8 s of the trace (59,392 samples rendered, about 2 s of the walk), so it has no `smoke.json` and no underrun count:
+- `BeginReadback` is not in any stall row: the 43 dispatch steps took at most 1.47 ms each (part 61: 39 of 42 stall rows had it inside, 40–257 ms).
+- 2 stall rows, both `TimeUpdate.WaitForLastPresentationAndUpdateTime`, 198 ms and 870 ms, main-thread CPU 0 ms in both, and no span of ours inside.
+- 1 of 42 readbacks took long from dispatch to ready: 1,095 ms (the others at most 100 ms, median 16 ms), at 12.49 s, the same moment as the 870 ms stall.
+- The error is our own: "Live observation queue is full: rendered=59392, observed=94080 … GPU pending=True", the renderer behind the observed samples.
+
+So in the threaded player the main thread no longer waits in the request; one readback and one presentation wait of about 1 s remain, together.
+Whether that second wait is our compute or other jobs on the card is not known.
+
+**What the GPU number is.**
+`gpuFrameTime` from `FrameTimingManager` read 0.08 ms in every frame of that run, the stall frames too, and the render thread's own frame time in the stall frame was 884 ms.
+That is the frame's graphics time only; it does not include our compute dispatches (the tracer alone is about 12 ms of GPU per update at 100,000 rays), so it says nothing about whether the GPU was busy.
+GPU time per update was not measured: it needs the development player's fenced per-stage times.
+
+**Not run.**
+- The solo comparison (`--alone`, threaded, against the 3 of 8 runs with underruns at depth 1): not run; the lab held `--alone` runs.
+  The station's underrun fix is therefore not shown.
+- The development build for GPU per update: not built; it pays only if the solo run still stalls.
+- A second threaded loaded run: not done, so 1 run is all the threaded evidence, and it ended early.
+
+**The launch check that missed its kill.**
+The check script printed "killed" after `taskkill.exe`, but its shell (under `heavy`) had no Windows directory on its PATH, the error went to `/dev/null`, and the player (PID 33324) kept the card for over an hour.
+The script now calls the Windows tools by full path, kills in an exit trap, and reports "STILL ALIVE" when the PID is still listed.
