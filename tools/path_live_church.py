@@ -52,6 +52,14 @@ def player_binary(development):
     return app if hg.WSL else next((app / 'Contents/MacOS').iterdir())
 
 
+def require_player(command, development):
+    """Stop at once, before the gate's queue, when a command that runs the player has no build to run (a smoke once
+    waited 108 minutes in the gate and then found no LiveShowcase.exe)."""
+    app = player_folder(development) / PLAYER
+    if command in ('smoke', 'capture') and not app.exists():
+        raise SystemExit(f'no player build at {app}: run `python3 tools/path_live_church.py build{" --development" if development else ""}` first')
+
+
 def launch(name, arguments):
     """A guarded batch editor run in the runner, its scenes and content synced first."""
     mr.LOGS = WORK / 'logs'; mr.LOGS.mkdir(parents=True, exist_ok=True)
@@ -211,7 +219,6 @@ def stalls(path):
 
 
 if __name__ == '__main__':
-    hg.gpu_gate()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('command', choices=['build', 'smoke', 'capture', 'video', 'stills', 'author'])
     p.add_argument('player', nargs='*', help='smoke: extra player arguments (after --); stills: scene names')
@@ -220,6 +227,8 @@ if __name__ == '__main__':
     p.add_argument('--shots', action='store_true', help='smoke: a screenshot at each phase of each walk')
     p.add_argument('--development', action='store_true', help='build / smoke: the development player (per-stage GPU times)')
     a = p.parse_args()
+    require_player(a.command, a.development)
+    hg.gpu_gate()
     {'build': lambda: build(a.development), 'smoke': lambda: smoke(a.player, a.windowed, a.scenes, a.shots, a.development),
      'capture': lambda: smoke(a.player, True, a.scenes, False, a.development, capture=True),
      'video': lambda: video(*a.player[:2]), 'stills': lambda: stills(a.player),
