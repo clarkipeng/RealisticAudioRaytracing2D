@@ -19,6 +19,15 @@ class RequirePlayerTests(unittest.TestCase):
             (Path(tmp) / 'LiveShowcase' / plc.PLAYER).mkdir()
             plc.require_player('smoke', False)
 
+    def test_the_pc_smoke_has_a_small_window_and_stays_muted(self):
+        pc = plc.smoke_command(Path('p.exe'), Path('o'), [], False, False, [], True)
+        self.assertNotIn('-batchmode', pc)
+        self.assertIn('-pathLiveSmoke', pc)   # PathLive mutes the output for it
+        self.assertNotIn('-disable-audio', pc)   # the underruns are counted in the audio callbacks
+        self.assertEqual(pc[pc.index('-screen-width') + 1], '640')
+        self.assertEqual(pc[pc.index('-screen-fullscreen') + 1], '0')
+        self.assertIn('-batchmode', plc.smoke_command(Path('p'), Path('o'), [], False, False, [], False))
+
 
 if __name__ == '__main__':
     unittest.main()

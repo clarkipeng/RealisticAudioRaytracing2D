@@ -19,7 +19,7 @@ working tree), so the editor's Library is untouched. The smoke run launches the 
 each scene's scripted walk (PathLive, PathLiveScene), one scene after another, loaded as the scene picker loads
 them. Per scene the output is recorded to output.wav, frame times, GPU times and audio underruns to smoke.json,
 and with --shots a screenshot is saved at each phase of the walk. --windowed launches it hidden and unfocused;
-without it, it runs windowless (-batchmode) and draws nothing. Arguments after `smoke --` go to the player
+without it, on the Mac it runs windowless (-batchmode); on the PC it always has its window (a threaded graphics device, as a normal launch). Arguments after `smoke --` go to the player
 (e.g. -pathBudget 6).
 """
 import argparse
@@ -112,6 +112,20 @@ def front_app():
     return info.split('=')[-1].strip().strip('"')
 
 
+def smoke_command(binary, out, scenes, shots, capture, extra, pc):
+    """The player's command line. On the PC it has a window and no -batchmode: -batchmode makes Unity render non-threaded
+    (kGfxThreadingModeNonThreaded), where AsyncGPUReadback.Request runs on the main thread, and a normal launch is threaded.
+    The window is small and not fullscreen. -force-d3d12: the Windows player otherwise may start on Direct3D 11, which a
+    D3D12-only build has no compute kernels for. -pathLiveSmoke mutes the output (PathLive sets AudioManager.muteOutput);
+    the audio callbacks still run, since the underruns are counted in them, so no -disable-audio."""
+    size = ['1920', '1080'] if capture else ['640', '360'] if pc else ['1280', '720']
+    return [str(binary), *([] if pc else ['-batchmode']), *(['-force-d3d12'] if pc else []), '-pathLiveSmoke', str(out),
+            '-screen-width', size[0], '-screen-height', size[1], '-screen-fullscreen', '0',
+            *(['-pathLiveCapture', '-pathLiveCaptureFps', '60'] if capture else []),
+            '-logFile', str(out / 'player.log'), '-liveTrace', str(out / 'pipeline.csv'),
+            *(['-pathLiveScenes', ','.join(scenes)] if scenes else []), *(['-pathLiveShots'] if shots else []), *extra]
+
+
 def smoke(extra=(), windowed=False, scenes=(), shots=False, development=False, capture=False):
     app = player_folder(development) / PLAYER
     out = WORK / time.strftime(('capture' if capture else 'smoke') + '-%Y%m%d-%H%M%S')
@@ -119,15 +133,9 @@ def smoke(extra=(), windowed=False, scenes=(), shots=False, development=False, c
     binary = player_binary(development)
     # -batchmode: no window, so the run never takes the screen's focus; the player still draws the scene every frame
     # (smoke.json reports camera renders per frame) and still plays its audio callbacks (callbacks, underruns).
-    size = ['1920', '1080'] if capture else ['1280', '720']
-    # -force-d3d12: a Windows player in -batchmode otherwise starts on Direct3D 11, which a D3D12-only build has no
-    # compute kernels for.
-    command = [str(binary), '-batchmode', *(['-force-d3d12'] if hg.WSL else []), '-pathLiveSmoke', str(out), '-screen-width', size[0], '-screen-height', size[1],
-               *(['-screen-fullscreen', '0', '-pathLiveCapture', '-pathLiveCaptureFps', '60'] if capture else []),
-               '-logFile', str(out / 'player.log'), '-liveTrace', str(out / 'pipeline.csv'),
-               *(['-pathLiveScenes', ','.join(scenes)] if scenes else []), *(['-pathLiveShots'] if shots else []), *extra]
+    command = smoke_command(binary, out, scenes, shots, capture, extra, hg.WSL)
     if windowed and hg.WSL:
-        raise SystemExit('--windowed needs the Mac (open, lsappinfo); on the PC the player runs headless.')
+        raise SystemExit('--windowed needs the Mac (open, lsappinfo); on the PC the player always has its window.')
     if windowed:
         # A window, so that the scene is drawn and the profiler's GPU timings can be read: launched hidden and not
         # activated (open -g -j). The front application is watched throughout; if the player ever became frontmost it
