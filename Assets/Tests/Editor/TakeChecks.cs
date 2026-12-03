@@ -526,7 +526,7 @@ public partial class TakeChecks
             manager.BeginTakeRecording(Path.Combine(directory,"owned-session"));
             Check(manager.Mode==RayTraceManager.SessionMode.Recording,"Recording owns the session.");
             var observe=typeof(RayTraceManager).GetMethod("CaptureTakeState",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
-            box.transform.position=Vector3.right; observe.Invoke(manager,new object[] {0L}); box.transform.position=Vector3.zero;
+            box.transform.position=Vector3.right; observe.Invoke(manager,new object[] {0L,false}); box.transform.position=Vector3.zero;
             Reject(manager.RegisterTakeObjects,"Active registration is immutable.");
             manager.EndTakeRecording(); Check(manager.Mode==RayTraceManager.SessionMode.Idle,"Closing a silent take releases session ownership.");
             using (var take=AcousticTake.Open(Path.Combine(directory,"owned-session")))
