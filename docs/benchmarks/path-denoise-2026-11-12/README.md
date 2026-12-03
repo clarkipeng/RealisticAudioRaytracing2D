@@ -2847,3 +2847,41 @@ The runs with a large burst of underrun samples are the runs with many main-thre
 Every run shows one `Update.ScriptRunBehaviourUpdate` stall of about 0.9–1.1 s near its end; the bursts at 64,197 (depth 1), 100,930 (depth 3) and the abandoned depth-2 run have 15, 17 and 11 stalls in `pipeline.csv.stalls`, the other runs 1–4, and the abandoned run's stalls of 293, 257, 1,620 and 467 ms in `ScriptRunBehaviourUpdate` came at 21.9–24.6 s, just before the queue filled.
 So the underruns follow stalls of the main thread, not the depth of the readback; what stalls it (the player's own work, or other users of the machine) is not known.
 Next: record the main thread's work at each stall, and rerun depth 1 alone to see whether the stalls and the bursts go together.
+
+## 61. The station's main-thread stalls: they are waits in the GPU audio readback request, not our computing
+
+**What changed.**
+`-liveTrace FILE.stalls` now works on the PC and names the code each stall was in.
+Per stall row: the main thread's CPU time (Windows `GetThreadTimes`; the page-fault and switch columns are -1 there) and `inside`, the spans of our own main-thread code over 5 ms that overlapped the stall.
+The spans are `Observe`, `RayTraceManager.LateUpdate`, `AdvanceSimulation`, `TakeWriter.Append`, `Validate`, `BeginSolve`, `SetResponse`, `PrepareInput`, `QueueRender`, `BeginReadback`, `TryComplete`, `OutputCapture.Drain`, `CaptureFrameTimings` and `PathLive.Smoke`.
+`tools/path_live_church.py smoke` prints each stall with them.
+The change is 56 lines added and 13 removed in 6 files, with no test: the trace is diagnostics (a static player-loop hook), and its output is the evidence below.
+
+**The stalls of the walk.**
+Station, 8,000 rays per source, depth 1, `-pathPopulation 8000`, a build of this branch, 1 run alone (`--alone`) before the spans were split:
+- 273,989 underrun samples in the 40 s walk, 56 stall rows of 40 ms or more.
+- 54 of the 56 were in `PreLateUpdate.ScriptRunBehaviourLateUpdate`, inside `RayTraceManager.LateUpdate` and (49 of 54) `Observe`, 40–389 ms each.
+- 53 of those 54 were blocked, not computing: the main thread's CPU time was at most 16 ms (the other computed 375 ms of 389 ms).
+- 4 of the 54 had 1 collection (GC) each, none more; paging is not read on Windows.
+- The 1 row of 1,271 ms in `Update.ScriptRunBehaviourUpdate`, at 46.9 s of the trace after the walk, is the take's end: `PathLive.Smoke` waiting for the renderer to finish (`TryComplete(wait)`, 391 ms CPU, 7 collections).
+  It comes after the walk, so it does not underrun the walk; it is the "about 1 s stall near its end" of part 60.
+
+With `Observe` split into its dispatch steps, 1 run under load (not `--alone`; the gate had the other projects' jobs beside it, so its numbers do not compare with part 60), stopped by the queue-full error at 35 s:
+- 42 stall rows; 39 had `BeginReadback` inside, 40–257 ms each (median 191 ms), and the main thread's CPU time was at most 31 ms in all of them.
+- The other 3 rows had `BeginSolve` (69 ms, 1 row), `TakeWriter.Append` (104 ms, 1 row) and none of our spans (55 ms, a `BatchModeUpdate`, 1 row).
+
+So the main thread waits in `GpuAudio.BeginReadback`, which calls `AsyncGPUReadback.Request` on the output buffer.
+It is waiting, not computing: the call returns after the render thread has taken the GPU work queued before it, and on a busy card that takes 0.2 s.
+
+**A fix tried: the readback requested from the command buffer.**
+`CommandBuffer.RequestAsyncReadback` queued behind the dispatches, in place of the direct `Request` (the main thread would then not wait for the render thread).
+`LivePathRendersOnTheGpuWithTheDenoiser` passed with it (1 of 1: the same output).
+It did not remove the wait: 2 runs under load, 5 and 4 stall rows, every one in `BeginReadback` (528–683 ms, CPU 0 ms), and both runs ended by the queue-full error at 20,480 and 21,504 rendered samples.
+The change is reverted; the branch holds it and its revert.
+
+**What is not known.**
+- Whether the stalls and the bursts go together was not measured on an idle card: the 8 `--alone` runs of part 60's setup never ran to the end.
+  3 starts were killed (the system's low-memory stop twice, a 41-minute wait for the whole card once), and the 2 loaded runs of the baseline and the 2 of the fix all ended by the queue-full error (exit 2, no report).
+- Whether the wait is our own GPU work (the tracer's 12–30 ms per update, queued before the readback) or the other jobs on the card is not separated: a run alone with the spans split is the next measurement.
+- Loaded runs, wall time: baseline 265 s and 194 s (gate waits 64 and 22 messages; run 2 waited about 1,845 s of its 2,039 s in the queue), fix 206 s and 196 s (gate waits 11 and 2).
+  The CPU of `/usr/bin/time` is the Python wrapper's (0.25–0.33 s user), not the player's.

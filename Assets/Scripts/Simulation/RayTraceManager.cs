@@ -440,7 +440,7 @@ public class RayTraceManager : MonoBehaviour
     void ValidateCapturedScene()
     {
         long start=System.Diagnostics.Stopwatch.GetTimestamp(); captureGuard.Validate();
-        double elapsed=TakeRender.Elapsed(start); liveDiagnostics.validationCount++; liveDiagnostics.validationSeconds+=elapsed;
+        double elapsed=TakeRender.Elapsed(start);TakeRender.LiveTrace.End("Validate",start); liveDiagnostics.validationCount++; liveDiagnostics.validationSeconds+=elapsed;
         liveDiagnostics.maximumValidationSeconds=Math.Max(liveDiagnostics.maximumValidationSeconds,elapsed);
     }
 
@@ -469,8 +469,12 @@ public class RayTraceManager : MonoBehaviour
                 takeState[i].MeasureMotion(previousTakeState[i], (double)(sample-previousTakeSample)/sampleRate);
         }
         if (previousTakeSample>=0) liveDiagnostics.maximumObservationGapSamples=Math.Max(liveDiagnostics.maximumObservationGapSamples,sample-previousTakeSample);
+        long writing=TakeRender.LiveTrace.Begin();
         takeWriter?.Append(sample,takeState);
+        TakeRender.LiveTrace.End("TakeWriter.Append",writing);
+        long observing=TakeRender.LiveTrace.Begin();
         liveDirect?.Observe(previousTakeSample<0 ? 0:previousTakeSample,sample,previousTakeSample<0 ? takeState:previousTakeState,takeState);
+        TakeRender.LiveTrace.End("Observe",observing);
         UpdateLiveDiagnostics(sample);
         Array.Copy(takeState,previousTakeState,takeState.Length);
         previousTakeSample=sample; takeCuts.Clear();
@@ -514,6 +518,7 @@ public class RayTraceManager : MonoBehaviour
 
     void LateUpdate()
     {
+        long span=TakeRender.LiveTrace.Begin();
         try
         {
             if(takeWriter!=null && streamCapture?.Failure is Exception failure)
@@ -558,6 +563,7 @@ public class RayTraceManager : MonoBehaviour
             TakeStatus="Take stopped: "+e.Message;
             Debug.LogError(TakeStatus,this);
         }
+        TakeRender.LiveTrace.End("RayTraceManager.LateUpdate",span);
     }
 
     TakeRender.Live replayAudio;
