@@ -79,7 +79,7 @@ public class RayTraceManager : MonoBehaviour
     {
         public string backend,scope="producer/callback counters; final report includes output drain";
         public int sampleRate,responseCount,queueCapacity,deviceBufferSamples,maximumPendingObservations,retainedEvents;
-        public long pairPrimitiveTestUpperBound,validationCount,coalescedObservations,responseSupportSamples;
+        public long pairPrimitiveTestUpperBound,validationCount,coalescedObservations,deferredObservations,responseSupportSamples;
         public bool tailCoversResponseSupport;
         public double completionSeconds,maximumCompletionSeconds;
         public TakeRender.AudioDiagnostics gpuAudio;
@@ -327,7 +327,7 @@ public class RayTraceManager : MonoBehaviour
         try
         {
             if(!finalSample.HasValue)AdvanceSimulation();
-            long end=finalSample??CaptureSampleNow(); ValidateCapturedScene(); CaptureTakeState(end);
+            long end=finalSample??CaptureSampleNow(); ValidateCapturedScene(); CaptureTakeState(end,true);
             if(captureStreams!=null)foreach(var stream in captureStreams)if(stream!=null)
             {stream.SilenceUntil(end+1,end,SourceStream.Status.Missing);stream.Finish();}
             // Fill the playback queue before hashing/flushing the recording on this thread.
@@ -444,7 +444,7 @@ public class RayTraceManager : MonoBehaviour
         liveDiagnostics.maximumValidationSeconds=Math.Max(liveDiagnostics.maximumValidationSeconds,elapsed);
     }
 
-    void CaptureTakeState(long sample)
+    void CaptureTakeState(long sample,bool final=false)
     {
         // An accepted knot may already have contributed to live PCM. Duplicate polls cannot rewrite it.
         if (sample==previousTakeSample)
@@ -453,6 +453,11 @@ public class RayTraceManager : MonoBehaviour
             if (takeWriter!=null) takeWriter.Metadata.coalescedObservations++;
             liveDirect?.Pump(); UpdateLiveDiagnostics(sample); return;
         }
+        // The renderer is behind (a stalled readback or presentation): keep the previous sample as the interval start
+        // and observe later over a longer interval, which loses no pose and drops no work.
+        // The last interval is never deferred (Finish needs it): it waits for the renderer, and a still-full queue then throws.
+        if (final && liveDirect!=null && !liveDirect.MakeRoom()) liveDirect.Pump(true);
+        else if (liveDirect!=null && !liveDirect.MakeRoom()) { liveDiagnostics.deferredObservations++; UpdateLiveDiagnostics(previousTakeSample); return; }
         var scene=captureScene;
         ValidateCapturedScene();
         if (takeObjects.Count != scene.objects.Length) throw new InvalidOperationException("Scene membership changed during recording.");

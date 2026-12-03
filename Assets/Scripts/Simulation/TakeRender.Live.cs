@@ -37,6 +37,9 @@ public static partial class TakeRender
         public int ResponseCount,MaximumPendingObservations;
         public int PendingObservations => pending;
         public bool CanObserve => pending<settings.maximumPendingObservations;
+        // A producer that finds the queue full while the consumer is stalled (output queue full, GPU readback or
+        // presentation late) defers its observation: the next one spans from the same `from`, so no motion is lost.
+        public bool MakeRoom() { if (!CanObserve) Pump(); return CanObserve; }
         public int RetainedEvents { get { int count=cuts.Count; foreach (var signal in signals) count+=signal.RetainedEvents; return count; } }
         public double CompletionSeconds => solver.CompletionSeconds;
         public double MaximumCompletionSeconds => solver.MaximumCompletionSeconds;
@@ -109,7 +112,7 @@ public static partial class TakeRender
         {
             // Include the newest interval before dispatching the next GPU batch.
             // Otherwise every completed batch can launch with a frame of stale input.
-            if (!CanObserve) Pump();
+            MakeRoom();
             foreach (var state in right) if ((state.flags&AcousticTake.StateFlags.Cut)!=0)
             { if (cuts.Count==0 || cuts[cuts.Count-1]!=to) cuts.Add(to); break; }
             for (int i=0;i<signals.Length;i++) signals[i].SetActive(to,Enabled(right[scene.sources[i].objectIndex],AcousticTake.StateFlags.Source));

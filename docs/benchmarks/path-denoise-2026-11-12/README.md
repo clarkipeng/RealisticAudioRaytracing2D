@@ -2923,3 +2923,25 @@ GPU time per update was not measured: it needs the development player's fenced p
 **The launch check that missed its kill.**
 The check script printed "killed" after `taskkill.exe`, but its shell (under `heavy`) had no Windows directory on its PATH, the error went to `/dev/null`, and the player (PID 33324) kept the card for over an hour.
 The script now calls the Windows tools by full path, kills in an exit trap, and reports "STILL ALIVE" when the PID is still listed.
+
+## 63. A full observation queue defers the producer instead of stopping the run; the station walk still underruns under load
+
+**What changed.**
+`RayTraceManager.CaptureTakeState` took one observation per frame; `Live.Observe` threw "Live observation queue is full" when 16 were pending (`maximumPendingObservations`) and the renderer was behind (part 62: rendered 59,392 of 94,080 observed samples, GPU audio pending, output queue not drained).
+Now `Live.MakeRoom()` pumps once and reports whether there is room; when there is none, the manager keeps the previous sample as the interval start, counts `deferredObservations` in the diagnostics and observes later over a longer interval, so no pose and no work is lost and no capacity number grows.
+The last interval (`EndCapture`) is never deferred: it waits in `Pump(true)`, and a still-full queue throws as before.
+A first version deferred the last interval too, and the player then threw `ArgumentOutOfRangeException` in `Interpolate` at `Finish`; the run above is the second version.
+Test: `TakeChecks.StalledConsumerDefersObservation` (a never-read output queue fills 2 pending observations, `MakeRoom()` is false, `Observe` still throws, `MakeRoom()` is true after a read): 1 passed of 1 (23 s of the runner, 0 s in the test).
+
+**The run.**
+Station, 8,000 rays per source (`-pathPopulation 8000`), depth 1, threaded player (no `-batchmode`), 1 run under load (not `--alone`; other jobs shared the card and 22 cores), 40.6 s, 1,906 callbacks, no exception in `player.log`, `smoke.json` written:
+- Queue-full error: 0 of 1 runs (part 62: 1 of 1).
+- Underrun: 1,903,296 of about 1,950,700 output samples (40.64 s at 48 kHz), 97.6 percent; late samples 1,501,888; overflow 0; callbacks over budget 0 of 1,906.
+- Frames 993, median 16.7 ms, p99 553 ms, max 1,046 ms; one 12.4 s stall at the shutdown, inside `TryComplete(wait)`.
+- So the walk now finishes, but it does not play without underruns on a shared card; the deferral is not an audio fix.
+- `deferredObservations` is not in `smoke.json` (it is in `live.json`); how many observations were deferred in this run was not read.
+
+**Not run.**
+- A solo run (`--alone`, on hold): not run, so the underrun count at depth 1 without other jobs is not known for this build.
+- A second loaded run: not run.
+- Church with this build: not run (a mistaken first launch ran it with the old argument order and the first, broken version; not counted).
