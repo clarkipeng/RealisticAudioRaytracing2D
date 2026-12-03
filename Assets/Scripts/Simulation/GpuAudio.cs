@@ -260,6 +260,13 @@ internal sealed partial class GpuAudio : IDisposable
             uploaded+=count;
         }
     }
+    // Live resynchronisation: the audio continues at `sample` (a partition boundary), the next response is a cut. The
+    // source ring is refilled with the history before it, so no uploaded sample is stale.
+    public void Skip(long sample)
+    {
+        if(disposed || pending || queued!=0 || sample<cursor || sample%latePartition!=0 || sample%settings.spectralHop!=0)throw new InvalidOperationException("Invalid GPU audio skip.");
+        cursor=sample;uploaded=Math.Max(uploaded,Math.Max(0,sample-history+maximumBlock));
+    }
     public void QueueRender(long sample,int count)
     {
         if(disposed || pending || sample!=cursor || count<1 || count>maximumBlock-queued)throw new InvalidOperationException("Invalid GPU audio submission.");

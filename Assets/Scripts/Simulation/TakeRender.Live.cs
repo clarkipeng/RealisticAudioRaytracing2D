@@ -262,11 +262,25 @@ public static partial class TakeRender
             return true;
         }
         long audioFirst,dispatchedAt,preparedAt;
+        // Output that has read past the renderer (a stall) can only drop what is rendered now, and the renderer, slower
+        // than real time under load, never catches up: every batch would be late. Between batches the renderer instead
+        // jumps to the next response step at or after the output's read position (its publication lead then ahead of
+        // the read position again), skipping the audio no one can hear; the first response there is a cut. One path:
+        // the same batch/publish code runs on either side of the jump.
+        public long SkippedSamples,Resyncs;
+        void Resynchronize()
+        {
+            if(queue==null || Cursor+lead>=queue.ReadSample)return;
+            long step=settings.responseStepSamples,target=(queue.ReadSample+step-1)/step*step;
+            if(gpuAudio!=null)gpuAudio.Skip(target);else mixer.Skip(target);
+            int at=cuts.BinarySearch(settings.ResponseSample(target));if(at<0)cuts.Insert(~at,settings.ResponseSample(target));
+            SkippedSamples+=target-Cursor;Resyncs++;Cursor=target;
+        }
         bool RenderTo(Observation frame,bool wait)
         {
             while(Cursor<frame.end)
             {
-                if(!batchActive) {if(WritableEnd<=Cursor)return false;preparedAt=Stopwatch.GetTimestamp();PrepareBatch();if(!batchActive)return false;}
+                if(!batchActive) {Resynchronize();if(Cursor>=frame.end)break;if(WritableEnd<=Cursor)return false;preparedAt=Stopwatch.GetTimestamp();PrepareBatch();if(!batchActive)return false;}
                 if(gpuAudio==null && !CompleteBatch(wait))return false;
                 if(gpuAudio!=null && !audioReady)
                 {

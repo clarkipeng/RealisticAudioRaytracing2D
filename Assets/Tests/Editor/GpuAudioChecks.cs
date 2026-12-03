@@ -58,7 +58,7 @@ public partial class TakeChecks
         var shader=RequireGpu();const int rate=8192,lead=1024,end=4096;
         var settings=SpectralSettings();settings.audioBackend=TakeRender.AudioBackend.Gpu;settings.maximumResponsesPerBatch=8;
         var queue=new AudioManager.PcmQueue(8192,rate);queue.Publish(0,null,lead);
-        queue.Consume(new float[lead+end],1); // Simulate a stalled producer without changing sample identities.
+        queue.Consume(new float[lead],1); // The output has read its whole lead: the producer is at its deadline, not past it (past it, the renderer resynchronizes: ConsumerPastRendererResynchronizes).
         using var live=new TakeRender.Live(Scene(),Array.Empty<AcousticTake.Primitive>(),new[]{new[]{.1f}},rate,settings,queue,lead,0,shader);
         var state=States();live.Prepare(state);live.Append(new AcousticTake.VoiceEvent{gain=1,loop=true});
         live.Observe(0,end,state,state);live.Pump(true);

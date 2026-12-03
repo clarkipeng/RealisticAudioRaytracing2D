@@ -2945,3 +2945,27 @@ Station, 8,000 rays per source (`-pathPopulation 8000`), depth 1, threaded playe
 - A solo run (`--alone`, on hold): not run, so the underrun count at depth 1 without other jobs is not known for this build.
 - A second loaded run: not run.
 - Church with this build: not run (a mistaken first launch ran it with the old argument order and the first, broken version; not counted).
+
+## 64. After a stall the renderer jumps to the output's read position; the station's dropout is bounded (7,936 samples, was 1,903,296)
+
+**What changed.**
+In part 63 a 0.35 to 1.0 s presentation stall let the output read position pass the renderer; the renderer, slower than real time under load, never caught up, so every later block was published late and dropped (`written` frozen at 181,824, underrun 97.6 percent).
+Now `Live.Resynchronize()` runs between batches: when `Cursor + lead < queue.ReadSample` it jumps to the first response step at or after the read position (the publication lead is then ahead of the read position again), counts the jump in `SkippedSamples` and `Resyncs` (`smoke.json` `skippedSamples`, `resyncs`; `liveDiagnostics`), and inserts a cut at the first response there.
+One path: the same batch and publish code runs on either side of the jump.
+The audio back ends continue at the target with `Skip(sample)` (`GpuAudio`, `Mixer`, `SpectralAudio`, `PathReverb`: cursor set, source ring refilled with the history before it for the GPU); the cut turns off the response and late crossfades, so no old-filter blend crosses the jump.
+The jump lands where the output already played silence, so the first audio after it starts from silence; no fade-in was added and the click at that edge was not listened to ("not run").
+Tests: `TakeChecks.ConsumerPastRendererResynchronizes` (Core; output read to 200 while 32 were rendered: 1 or more resyncs, 100 or more samples skipped, 0 late samples, written within the queue capacity of the read position) 1 passed (0 s); that it fails without the fix was reasoned (the renderer would publish 32 to 200 late), not run. `GpuAudioChecks.LiveGpuKeepsBatchingWhenPlaybackFallsBehind` stalled the consumer 4,096 samples past the renderer, which now resynchronizes by design; it now stalls it by exactly the lead (what it checks, one readback per lead, is unchanged).
+Lines: 76 added, 6 removed (with this section).
+
+**The run.**
+Station, `-pathPopulation 8000`, threaded player, 1 run under load (not `--alone`), 40.3 s, 1,891 callbacks:
+- Resyncs 1; skipped samples 12,096 (0.25 s).
+- Underrun 7,936 of about 2,117,600 output samples (0.37 percent; part 63: 97.6 percent); the initial lead is 6,144, so 1,792 are after it, not 0. Late samples 960 (part 63: 1,501,888); overflow 0.
+- `written` minus `read` over the run: at 146,880 cursor read 148,480 and written 153,024; at the end read 2,117,632, written 2,211,864 (94,232 ahead, the queue's lead). Written stays ahead of read through the 10.4 s and 46.6 s stalls (224 ms and 1,165 ms).
+- Frames median 16.7 ms, p99 17.0 ms, max 227 ms.
+- Quick tier: 74 passed, 1 failed of 75 for `TakeChecks.GuardSnapshots` (`TargetParameterCountException`: its reflection call of `CaptureTakeState` does not match the method's two parameters), which is unrelated to this change and is not fixed here.
+
+**Not run.**
+- A solo run (`--alone`, on hold): not run.
+- A second loaded run: not run, so 1 run is the evidence.
+- Church: not run. Listening to the resync edge: not run.

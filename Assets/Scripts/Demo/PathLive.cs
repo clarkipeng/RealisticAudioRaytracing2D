@@ -354,7 +354,7 @@ public sealed class PathLive : MonoBehaviour
     {
         public string scene, takePath, outputWav;
         public int population, newRaysPerUpdate, sampleRate, leadSamples, frames, raysInFlightLast;
-        public long audioUpdates, underrunSamples, overBudgetCallbacks, callbacks, lateSamples, overflowSamples;
+        public long audioUpdates, underrunSamples, overBudgetCallbacks, callbacks, lateSamples, overflowSamples, skippedSamples, resyncs;
         public float seconds, frameMsMedian, frameMsP99, frameMsMax, maximumCallbackMs, traceMsMedian, traceMsP99, reverbMsMedian, denoiseMsMedian, gpuMsMedian, gpuMsP90, budgetMs;
         public bool gpuTimings, batchMode;
         public float cameraRendersPerFrame, frameGpuMsMedian, frameGpuMsP99;
@@ -374,7 +374,7 @@ public sealed class PathLive : MonoBehaviour
             scene = gameObject.scene.name, population = method.Population, newRaysPerUpdate = method.NewRays, sampleRate = manager.sampleRate, leadSamples = leadSamples,
             frames = frameMs.Count, raysInFlightLast = method.LastRaysInFlight, audioUpdates = method.AudioUpdates, seconds = Time.unscaledTime - smokeStart,
             underrunSamples = queue.UnderrunSamples, overBudgetCallbacks = queue.OverBudgetCallbacks, callbacks = queue.CallbackCount,
-            lateSamples = queue.LateSamples, overflowSamples = queue.OverflowSamples,
+            lateSamples = queue.LateSamples, overflowSamples = queue.OverflowSamples, skippedSamples = live.SkippedSamples, resyncs = live.Resyncs,
             maximumCallbackMs = (float)(queue.MaximumCallbackTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency),
             frameMsMedian = P(frameMs, .5), frameMsP99 = P(frameMs, .99), frameMsMax = P(frameMs, 1),
             traceMsMedian = P(traceMs, .5), traceMsP99 = P(traceMs, .99), reverbMsMedian = P(reverbMs, .5), denoiseMsMedian = P(denoiseMs, .5),
