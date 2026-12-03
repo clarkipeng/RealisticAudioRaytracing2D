@@ -2860,10 +2860,10 @@ The change is 56 lines added and 13 removed in 6 files, with no test: the trace 
 **The stalls of the walk.**
 Station, 8,000 rays per source, depth 1, `-pathPopulation 8000`, a build of this branch, 1 run alone (`--alone`) before the spans were split:
 - 273,989 underrun samples in the 40 s walk, 56 stall rows of 40 ms or more.
-- 54 of the 56 were in `PreLateUpdate.ScriptRunBehaviourLateUpdate`, inside `RayTraceManager.LateUpdate` and (50 of 54) `Observe`, 40–389 ms each.
-- 53 of those 54 were blocked, not computing: the main thread's CPU time was at most 16 ms (1 of 54 computed, 375 ms of 389 ms).
-- No stall was a collection (GC) except 3 rows with 1 collection each, and none was paging or a wrong-thread wait of ours.
-- The 1 row of 1,271 ms in `Update.ScriptRunBehaviourUpdate`, 6.9 s after the walk's 40 s, is the take's end: `PathLive.Smoke` waiting for the renderer to finish (`TryComplete(wait)`, 391 ms CPU, 7 collections).
+- 54 of the 56 were in `PreLateUpdate.ScriptRunBehaviourLateUpdate`, inside `RayTraceManager.LateUpdate` and (49 of 54) `Observe`, 40–389 ms each.
+- 53 of those 54 were blocked, not computing: the main thread's CPU time was at most 16 ms (the other computed 375 ms of 389 ms).
+- 4 of the 54 had 1 collection (GC) each, none more; paging is not read on Windows.
+- The 1 row of 1,271 ms in `Update.ScriptRunBehaviourUpdate`, at 46.9 s of the trace after the walk, is the take's end: `PathLive.Smoke` waiting for the renderer to finish (`TryComplete(wait)`, 391 ms CPU, 7 collections).
   It comes after the walk, so it does not underrun the walk; it is the "about 1 s stall near its end" of part 60.
 
 With `Observe` split into its dispatch steps, 1 run under load (not `--alone`; the gate had the other projects' jobs beside it, so its numbers do not compare with part 60), stopped by the queue-full error at 35 s:
