@@ -86,7 +86,7 @@ public partial class TakeChecks
     public void EmissionTakeAuthenticatesGenerator()
     {
         var scene=Scene();
-        scene.planes[0]=BurstPlane();
+        scene.planes=new[]{BurstPlane()};
         string path=Path.Combine(directory,"bursts");
         using(var writer=new AcousticTake.Writer(path,8192,scene,Array.Empty<AcousticTake.Primitive>(),new[]{new[]{1f}}))
         {writer.Append(0,States());writer.Append(500,States());writer.Complete();}
