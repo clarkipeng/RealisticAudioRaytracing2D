@@ -21,7 +21,7 @@ public static class TakeComparison
         public string experiment="direct-temporal-resolution-v1";
         public string referenceStatus="finer temporal sampling of the same direct model; not a converged reflection teacher";
         public string sceneHash,stateHash,eventHash,sourceHash;
-        public string takeDirectory; // Relative to this comparison directory; optional for older reports.
+        public string takeDirectory; // Relative to this comparison directory.
         public string[] listenerIds,listenerNames;
         public TakeRender.Report low,high,reference;
         public ReferenceCheck referenceCheck;

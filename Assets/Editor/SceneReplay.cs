@@ -50,7 +50,7 @@ public static class SceneReplay
                 }
                 for(int i=0;i<description.sources.Length;i++)description.sources[i].mutedListenerPlusOne=playback.TakeMetadata.scene.sources[i].mutedListenerPlusOne;
                 using var writer=new AcousticTake.Writer(output,playback.TakeMetadata.sampleRate,
-                    JsonUtility.FromJson<AcousticTake.Scene>(JsonUtility.ToJson(description)),geometry,pcm,version:playback.TakeMetadata.version);
+                    JsonUtility.FromJson<AcousticTake.Scene>(JsonUtility.ToJson(description)),geometry,pcm);
                 if(writer.Metadata.sceneHash!=playback.TakeMetadata.sceneHash)throw new InvalidDataException("Authored geometry/source audio differs from the recording.");
                 writer.Metadata.observationPolicy="recorded-input-resimulation";
                 // The isolated scene runs the same initialization and step as live playback.

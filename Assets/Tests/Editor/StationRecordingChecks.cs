@@ -237,8 +237,8 @@ public partial class TakeChecks
         Check(identity!=SceneRecording.HashProject(copyProject),"Missing project inputs invalidate replay identity.");
     }
 
-    [TestCase("station-input-from-init-v2"), TestCase("scene-input-from-init-v1"), Category("Core")]
-    public void InputLogRoundTripAndValidation(string schema)
+    [Test,Category("Core")]
+    public void InputLogRoundTripAndValidation()
     {
         string path=Path.Combine(directory,"station-inputs");
         using(var writer=Writer("station-inputs",Scene()))
@@ -248,7 +248,7 @@ public partial class TakeChecks
             writer.Append(new AcousticTake.VoiceEvent {sample=30,action=AcousticTake.VoiceAction.Gain,gain=.4f});
             writer.Complete();
         }
-        var metadata=new SceneRecording.Manifest {schema=schema,complete=true,stepSeconds=.02f,ticks=4,inputCount=3,observationCount=3};
+        var metadata=new SceneRecording.Manifest {complete=true,stepSeconds=.02f,ticks=4,inputCount=3,observationCount=3};
         void Inputs(float x=0,byte flags=1)
         {
             using(var writer=new BinaryWriter(File.Create(Path.Combine(path,"input.bin"))))

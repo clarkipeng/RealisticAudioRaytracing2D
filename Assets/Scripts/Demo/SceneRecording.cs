@@ -23,21 +23,6 @@ public sealed class SceneRecording : IDisposable
         public Vector2 movement,look;
         public bool jump,interact;
     }
-    [Serializable] public struct Settings
-    {
-        public float cruise,acceleration,dwell,spacing,doorSpeed,walkSpeed,gravity,jumpHeight,startDistance;
-        public Vector3 doorOffset;
-        // Legacy station-v2 headers remain readable; replay still requires the original project revision.
-        public static Settings From(SceneSession session)
-        {
-            var train=session.GetComponent<StationDemo>();
-            var door=Array.Find(session.actors,a=>a is SlidingDoor) as SlidingDoor;
-            var w=session.player.GetComponent<PlayerController>();
-            return new Settings {cruise=train.trainSpeed,acceleration=train.trainAcceleration,dwell=train.stationDwell,
-                spacing=train.carriageSpacing,startDistance=train.startDistance,doorSpeed=door.speed,doorOffset=door.openOffset,
-                walkSpeed=w.speed,gravity=w.gravity,jumpHeight=w.jumpHeight};
-        }
-    }
     [Serializable] public struct PlayerSettings
     {
         public float speed,gravity,jumpHeight;
@@ -63,7 +48,6 @@ public sealed class SceneRecording : IDisposable
         public long ticks;
         public int inputCount,observationCount;
         public bool complete;
-        public Settings settings; // Read-only station-v2 compatibility.
         public PlayerSettings player;
         public ActorSettings[] actors=Array.Empty<ActorSettings>();
     }
@@ -194,7 +178,7 @@ public sealed class SceneRecording : IDisposable
         public Playback(string directory)
         {
             Metadata=JsonUtility.FromJson<Manifest>(File.ReadAllText(Path.Combine(directory,"input.json")));
-            if(Metadata==null || (Metadata.schema!="station-input-from-init-v2" && Metadata.schema!="scene-input-from-init-v1") || !Metadata.complete ||
+            if(Metadata==null || Metadata.schema!="scene-input-from-init-v1" || !Metadata.complete ||
                 !float.IsFinite(Metadata.stepSeconds) || Metadata.stepSeconds<=0 || Metadata.ticks<0 || Metadata.inputCount<0 || Metadata.observationCount<=0)
                 throw new InvalidDataException("Select a completed recording made from scene initialization.");
             foreach(var pair in new[]{("take.json",Metadata.takeHash),("input.bin",Metadata.inputHash),("input-observations.bin",Metadata.observationHash)})
@@ -225,10 +209,8 @@ public sealed class SceneRecording : IDisposable
             if(Metadata.scene!=session.gameObject.scene.path || !matchesProject ||
                 Metadata.unityVersion!=Application.unityVersion || Metadata.platform!=Application.platform+" / "+SystemInfo.processorType)
                 throw new InvalidDataException("Recorded scene/code/engine/platform differs from the current project.");
-            bool settingsMatch=Metadata.schema=="station-input-from-init-v2"
-                ? session.GetComponent<StationDemo>()!=null && Metadata.settings.Equals(Settings.From(session))
-                : Metadata.player.Equals(PlayerSettings.From(session)) && Metadata.actors!=null && Metadata.actors.Length==session.actors.Length;
-            if(settingsMatch && Metadata.schema=="scene-input-from-init-v1")
+            bool settingsMatch=Metadata.player.Equals(PlayerSettings.From(session)) && Metadata.actors!=null && Metadata.actors.Length==session.actors.Length;
+            if(settingsMatch)
                 for(int i=0;i<Metadata.actors.Length;i++) settingsMatch&=Metadata.actors[i].Equals(ActorSettings.From(session.actors[i]));
             if(!settingsMatch || Time.fixedDeltaTime!=Metadata.stepSeconds ||
                 (liveOutput && AudioSettings.outputSampleRate!=TakeMetadata.sampleRate))

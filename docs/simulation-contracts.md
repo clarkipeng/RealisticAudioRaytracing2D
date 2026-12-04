@@ -174,7 +174,7 @@ Direct transmission brackets the emission-time root using per-medium segment tra
 
 Silent realtime testing keeps Unity audio enabled. `AudioManager.muteOutput` suppresses device samples after `PlaybackCapture` copies the selected listener PCM; it preserves consumption, capture and deadline counters. Batch workers enable it automatically, and scene/multiplayer probes select it explicitly. The existing pause flag still suppresses the signal before recording. Offline WAV rendering remains independent of the device; this mute adds no virtual-device dependency and does not capture Unity's final mixed output.
 
-Output/capture report version 3 adds delay rate to direct diagnostic rows (six float32 values per pair, after the frame sample). Comparison opens old v1/v2 reports. Take binaries and compact station input logs are unchanged. These diagnostic rows still cannot reconstruct indirect WAV content.
+Output/capture report version 3 adds delay rate to direct diagnostic rows (six float32 values per pair, after the frame sample). Take binaries and compact station input logs are unchanged. These diagnostic rows still cannot reconstruct indirect WAV content.
 
 Validation includes analytic approaching/receding source and listener cases in 2D/3D, equal source/listener velocity, and approaching/receding planar mirrors. Rendered tone frequency/coherence checks disable crossfades; a separate sinc fixture rejects a tone shifted beyond Nyquist. Both synthesis methods pass the independent static convolution/long-HRIR oracles and streaming/batch tests. This establishes those numerical cases, not a validated room teacher or realtime performance. [Measurements](cleanup-results.md) record the station cost.
 
@@ -634,7 +634,7 @@ This is a focused extraction while building the second scene, not a renderer rew
 | Legacy renderer | Removed after migrating Big Room, SmollRoom and SampleScene to the shared 2D renderer. | Git retains the old renderer; current scene objects, clips and material assets remain editable. |
 | `SceneToTake.cs`, `AudioMaterial.cs` | Numeric scene export retained; old 2D projection removed. Packed material authoring conversion still feeds existing material presets. | Preserve GUIDs and compare exported geometry/coefficients; never delete shared code by filename alone. |
 | `StationDemo.cs` | Input, session startup/save/replay and cursor handling now live in `SceneSession`; train service/motion remains in the existing station component. | No `ChurchDemo` or `ForestDemo` copies of the recorder. `SlidingDoor` is shared by station and church. |
-| `SceneRecording.cs`, `SceneReplay.cs` (renamed) | Evolve to scene input recording and reconstruction, retaining the station-v2 reader. | Same initialization/step code live and offline; remove train-specific settings from the shared contract. |
+| `SceneRecording.cs`, `SceneReplay.cs` (renamed) | Evolve to scene input recording and reconstruction. | Same initialization/step code live and offline; remove train-specific settings from the shared contract. |
 | `RaytracedAudioSource.cs`, `TakeRender.Signal`, `TakeRender.Live` | Add a stream source alongside clips, with bounded source history and explicit availability. | CPU/GPU and mic/network use this same sample-read boundary. |
 | `RaytraceControlPanel`, `TakeEditor`, comparison window | Replace station-specific session calls with shared ones; preserve existing views/diagnostics. | One small control surface; no per-environment menus. |
 
@@ -957,7 +957,7 @@ Source inactivity stops new emission while preserving already-emitted tails. Geo
 
 ### Implemented files and versions
 
-New take inputs use version 6, adding authenticated generator version, burst period and duration. Version 5 added authenticated plane axes, density masks, spatial sample counts and seeds. Version 2 introduced transmission/IOR/damping, version 3 added source streams, and version 4 added complex admittance. Versions 1–5 remain readable using their original scene checksums; missing coefficients use zero transmission/damping and IOR one. Current direct render and monitored-output manifests use version 3, adding propagation delay rate to the version-2 directional records and channel metadata. Existing version-1 response files contain delay/gain only; readers must dispatch on the manifest version rather than infer row widths. Old take inputs remain usable for mono or binaural rendering. Version-5 fixed-site planes retain their original behavior; enabling bursts is an explicit source-definition change.
+Take inputs use version 6, which authenticates the generator version, burst period and duration, plane axes, density masks, spatial sample counts and seeds, complex admittance, source streams and transmission/IOR/damping. Direct render and monitored-output manifests use version 3 (delay, gain, direction XYZ, delay rate per pair, plus channel metadata).
 
 ```text
 take/
@@ -1002,7 +1002,7 @@ Offline numeric replay needs no original Unity scene. The current in-scene pose 
 
 | File | Contract |
 |---|---|
-| `input.json` | `scene-input-from-init-v1` (also reads `station-input-from-init-v2`): scene identity, project content hash (Editor), runtime module, engine/platform, Git revision/dirty status, timestep, player and ordered actor IDs/types/version/settings, counts/completion and checksums. |
+| `input.json` | `scene-input-from-init-v1`: scene identity, project content hash (Editor), runtime module, engine/platform, Git revision/dirty status, timestep, player and ordered actor IDs/types/version/settings, counts/completion and checksums. |
 | `input.bin` | Little-endian 25-byte changes: int64 tick, float32 movement X/Y and look X/Y, byte jump/interact flags. Held axes persist; look/buttons apply once. |
 | `input-observations.bin` | Little-endian int64 audio sample plus int64 completed tick. Begins at (0,0); sample times increase and tick counts never decrease. |
 | `take.json`, `events.bin` | Scene/source identity tables, source PCM and geometry hashes, audio rate/duration, and source-event records. Payload hashes do not require storing the payloads. |
@@ -1018,7 +1018,7 @@ The current adapter covers shared walking/sliding-door inputs in Station and Chu
 
 ### Scene-independent input and stream recording (implemented)
 
-Keep compact recording from initialization as the default for the new supported scenes. Record the scene/build identity, fixed actor settings, accepted input changes, interactions, source events and sample-to-completed-tick map. Train/door motion is reconstructed by the same actor code; static geometry stays in the authored scene. The new `scene-input-from-init-v1` header identifies its actor/input contract and preserves the old station-v2 reader. Keep the existing 25-byte local walking/look/button records and 16-byte observation mapping. The header binds the player and ordered actor IDs, component contract versions and immutable initialization settings; new action payloads require a versioned contract rather than untyped event blobs. Do not weaken project identity to make old recordings open against changed code.
+Keep compact recording from initialization as the default for the new supported scenes. Record the scene/build identity, fixed actor settings, accepted input changes, interactions, source events and sample-to-completed-tick map. Train/door motion is reconstructed by the same actor code; static geometry stays in the authored scene. The new `scene-input-from-init-v1` header identifies its actor/input contract. Keep the existing 25-byte local walking/look/button records and 16-byte observation mapping. The header binds the player and ordered actor IDs, component contract versions and immutable initialization settings; new action payloads require a versioned contract rather than untyped event blobs. Do not weaken project identity to make old recordings open against changed code.
 
 **Microphone audio is new input data and must be saved.** Neither Git, input buttons nor an RNG seed can reconstruct speech. Compact mic takes therefore add the source PCM and timing metadata, while continuing to omit regenerable poses/geometry/asset clips and optional monitored output. Live mic preview without saved source data is allowed, but that run cannot be offered as replayable/renderable mic data.
 
