@@ -2969,3 +2969,17 @@ Station, `-pathPopulation 8000`, threaded player, 1 run under load (not `--alone
 - A solo run (`--alone`, on hold): not run.
 - A second loaded run: not run, so 1 run is the evidence.
 - Church: not run. Listening to the resync edge: not run.
+
+## 65. The station alone on the PC: one 114 ms presentation wait is the only stall, and it causes the one resync
+
+**The run.**
+Station, `-pathPopulation 8000`, threaded windowed player (part 64's build, c7c699f; main has no code change since), 1 run with the GPU and CPU to itself (`heavy --alone`), 40.3 s, 1,890 callbacks of 1,024 samples (1,935,360 output samples):
+- Underrun 4,864 of 1,935,360 samples (0.25 percent; part 64 under load: 7,936, 0.37 percent). The initial lead is 6,144 samples, more than the whole underrun, so this count alone does not tell how much of it came after the lead.
+- Resyncs 1, skipped 8,000 samples (0.17 s); late 960; overflow 0; maximum callback 0.15 ms.
+- Frames median 16.67 ms, p99 16.71 ms, max 114.9 ms; frame GPU median 0.10 ms.
+- One stall inside the 2,416 measured frames: frame 311 at 8.97 s, `TimeUpdate.WaitForLastPresentationAndUpdateTime` 114 ms, main-thread CPU 0 ms, 0 page-ins, 0 preemptions, 0 GCs, no span of ours inside. The second stall row (frame 2,419 at 44.97 s, 879 ms in `TryComplete(wait)`) is the smoke's final drain after the measured frames, not part of the walk.
+
+**The cause.**
+With nothing else running, the station's remaining dropout follows one main-thread block in Unity's presentation wait, which runs none of our code: the same kind of stall as part 63's (198 and 870 ms) and part 64's (224 ms), shorter alone. The renderer falls behind the output read position during it, `Resynchronize()` jumps 8,000 samples once, and the walk continues with no further underrun source in the frames. Removing it would mean feeding the audio from outside the main thread or a lead longer than the longest presentation wait; neither is built here.
+
+**Not run.** A second solo run (1 run is the evidence). Church alone. Listening to the resync edge.
